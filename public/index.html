@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lost &amp; Found Detective</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-badge" aria-hidden="true">🕵️</span>
+        <div>
+          <h1>Lost &amp; Found Detective</h1>
+          <p class="subtitle">AI-assisted evidence profiling, lead matching &amp; zero-leak ownership verification</p>
+        </div>
+      </div>
+
+      <div class="status-cluster">
+        <div class="stat-pill">
+          <span class="stat-label">Lost</span>
+          <strong id="statLost">0</strong>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Found</span>
+          <strong id="statFound">0</strong>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Resolved</span>
+          <strong id="statResolved">0</strong>
+        </div>
+        <div id="aiStatusBadge" class="ai-badge ai-badge--pending">Checking AI...</div>
+      </div>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="panel report-panel">
+      <h2>File a Case Report</h2>
+      <form id="reportForm" novalidate>
+        <div class="type-toggle" role="radiogroup" aria-label="Report type">
+          <button type="button" class="toggle-btn active" data-type="lost">I Lost Something</button>
+          <button type="button" class="toggle-btn" data-type="found">I Found Something</button>
+        </div>
+        <input type="hidden" id="itemType" name="type" value="lost" />
+
+        <div class="field">
+          <label for="itemImage">Evidence Photo</label>
+          <div class="upload-box" id="uploadBox">
+            <input type="file" id="itemImage" name="image" accept="image/png,image/jpeg,image/webp,image/gif" />
+            <div id="uploadPlaceholder" class="upload-placeholder">
+              <span>Click or drop an image (JPG, PNG, WEBP, GIF &bull; max 5 MB)</span>
+            </div>
+            <div id="imagePreviewWrap" class="image-preview-wrap hidden">
+              <img id="imagePreview" alt="Uploaded item preview" />
+              <button type="button" id="clearImageBtn" class="btn-link">Remove image</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="description">Public Description <span class="req">*</span></label>
+          <textarea
+            id="description"
+            name="description"
+            rows="3"
+            required
+            placeholder="Describe color, brand, size, and visible characteristics..."
+          ></textarea>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="location">Location <span class="req">*</span></label>
+            <input
+              type="text"
+              id="location"
+              name="location"
+              required
+              placeholder="e.g. Central Library 2nd floor"
+            />
+          </div>
+          <div class="field">
+            <label for="eventTime">Date &amp; Time <span class="req">*</span></label>
+            <input type="datetime-local" id="eventTime" name="eventTime" required />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="reporterName">Your Name / Contact Handle</label>
+          <input
+            type="text"
+            id="reporterName"
+            name="reporterName"
+            placeholder="e.g. Alex (room 204 or @alex)"
+          />
+        </div>
+
+        <div id="privateDetailsGroup" class="field private-box hidden">
+          <label for="privateDetails">
+            🔒 Private Details (Marks, Contents — Server Secret)
+          </label>
+          <p class="private-hint">
+            Never sent to any other client. Only our server-side AI Detective uses these details to verify ownership claims.
+          </p>
+          <textarea
+            id="privateDetails"
+            name="privateDetails"
+            rows="3"
+            placeholder="e.g. Scratch behind left corner, red keychain inside, sticker with initials 'M.K.'"
+          ></textarea>
+        </div>
+
+        <div id="formMessage" class="form-message hidden" role="alert"></div>
+
+        <button type="submit" id="submitReportBtn" class="btn-primary">
+          Submit Case Report
+        </button>
+      </form>
+    </aside>
+
+    <section class="panel board-panel">
+      <div class="board-header">
+        <h2>Case Board</h2>
+        <div class="board-controls">
+          <div class="filter-tabs" role="tablist">
+            <button type="button" class="filter-btn active" data-filter="all">All</button>
+            <button type="button" class="filter-btn" data-filter="lost">Lost</button>
+            <button type="button" class="filter-btn" data-filter="found">Found</button>
+            <button type="button" class="filter-btn" data-filter="resolved">Resolved</button>
+          </div>
+          <input
+            type="search"
+            id="searchInput"
+            class="search-input"
+            placeholder="Search clues, location, item..."
+            aria-label="Search cases"
+          />
+        </div>
+      </div>
+
+      <div id="casesGrid" class="cases-grid"></div>
+      <div id="emptyState" class="empty-state hidden">
+        <p>No cases match your current filter. File a report on the left to start an investigation.</p>
+      </div>
+    </section>
+  </main>
+
+  <div id="dossierModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="dossierTitle">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div class="modal-card">
+      <button type="button" id="closeModalBtn" class="modal-close" aria-label="Close case dossier">&times;</button>
+      <div id="dossierContent"></div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

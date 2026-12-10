@@ -1,0 +1,101 @@
+const fs = require('fs/promises');
+const path = require('path');
+const config = require('../config');
+
+const MIME_BY_EXT = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+};
+
+function isConfigured() {
+  return Boolean(
+    config.geminiApiKey &&
+    config.geminiApiKey !== 'your_gemini_api_key_here'
+  );
+}
+
+async function readImageInlineData(imagePath) {
+  if (!imagePath) return null;
+  try {
+    const buffer = await fs.readFile(imagePath);
+    const ext = path.extname(imagePath).toLowerCase();
+    return {
+      inlineData: {
+        mimeType: MIME_BY_EXT[ext] || 'image/jpeg',
+        data: buffer.toString('base64'),
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+function parseJsonResponse(text) {
+  const cleaned = String(text || '')
+    .trim()
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  return JSON.parse(cleaned);
+}
+
+async function generateJson({ systemPrompt, userPrompt, imagePath = null }) {
+  if (!isConfigured()) {
+    const err = new Error('GEMINI_API_KEY is not configured in .env');
+    err.code = 'GEMINI_NOT_CONFIGURED';
+    throw err;
+  }
+
+  const parts = [{ text: userPrompt }];
+  const imagePart = await readImageInlineData(imagePath);
+  if (imagePart) {
+    parts.push(imagePart);
+  }
+
+  const model = encodeURIComponent(config.geminiModel);
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(config.geminiApiKey)}`;
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: {
+        parts: [{ text: systemPrompt }],
+      },
+      contents: [
+        {
+          role: 'user',
+          parts,
+        },
+      ],
+      generationConfig: {
+        temperature: 0.2,
+        responseMimeType: 'application/json',
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    const bodyText = await response.text();
+    const err = new Error(`Gemini API error (${response.status}): ${bodyText}`);
+    err.code = 'GEMINI_API_ERROR';
+    throw err;
+  }
+
+  const data = await response.json();
+  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!text) {
+    throw new Error('Gemini API returned an empty response.');
+  }
+
+  return parseJsonResponse(text);
+}
+
+module.exports = {
+  isConfigured,
+  generateJson,
+};

@@ -177,3 +177,11 @@ export function fetchActivities(agent = 'all', itemId = '') {
   const query = params.toString();
   return requestJson(`/api/activity${query ? `?${query}` : ''}`);
 }
+
+export function fetchMyCases({ tokens = {}, lang = 'en' } = {}) {
+  return requestJson('/api/items/my-cases', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tokens, lang }),
+  });
+}

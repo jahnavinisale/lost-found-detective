@@ -1430,6 +1430,49 @@ select:focus {
 .badge--secret { background: var(--bg-inset); border: 1px solid #CBD5E1; color: var(--heading); }
 .badge--privacy { background: var(--bg-tint); border: 1px solid var(--border-strong); color: var(--primary); }
 
+.badge--status-open { background: var(--bg-inset); border: 1px solid #CBD5E1; color: var(--heading); }
+.badge--status-matched { background: var(--bg-tint); border: 1px solid var(--border-strong); color: var(--primary-hover); }
+.badge--status-verification { background: var(--warning-bg); border: 1px solid var(--warning-border); color: var(--warning-text); }
+.badge--status-recovered { background: var(--success-bg); border: 1px solid var(--success-border); color: var(--success-text); }
+
+.btn-danger-outline {
+  border-color: var(--danger-border) !important;
+  color: var(--danger-text) !important;
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+  background: var(--danger-bg) !important;
+  border-color: var(--danger) !important;
+}
+
+.clear-confirm-box {
+  margin: 0 0 var(--space-4);
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  color: var(--danger-text);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.btn-danger-solid {
+  min-height: 38px;
+  padding: 7px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--danger);
+  background: var(--danger);
+  color: #FFFFFF;
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-danger-solid:hover {
+  background: #B91C1C;
+}
+
 .badge--agent-Orchestrator { background: var(--bg-tint); color: var(--primary); }
 .badge--agent-Intake { background: #E0F2FE; color: #0369A1; }
 .badge--agent-Matcher { background: var(--warning-bg); color: var(--warning-text); }

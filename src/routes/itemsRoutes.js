@@ -75,6 +75,91 @@ router.get('/', async (req, res, next) => {
   }
 });
 
+function timingSafeTokenMatch(expected, provided) {
+  if (!expected || !provided) return false;
+  const a = Buffer.from(String(expected), 'utf8');
+  const b = Buffer.from(String(provided), 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function resolveMyCaseStatus(rawItem, itemClaims = []) {
+  if (rawItem.status === 'resolved' || rawItem.status === 'returned') {
+    return 'recovered';
+  }
+  if (
+    rawItem.status === 'pending_in_person' ||
+    rawItem.status === 'in_person_verified' ||
+    itemClaims.length > 0
+  ) {
+    return 'verification';
+  }
+  if (Array.isArray(rawItem.matches) && rawItem.matches.length > 0) {
+    return 'matched';
+  }
+  return 'open';
+}
+
+router.post('/my-cases', async (req, res, next) => {
+  try {
+    const rawTokens = req.body?.tokens;
+    const viewerLang = translationService.normalizeLang(req.body?.lang);
+    res.setHeader('Cache-Control', 'no-store');
+
+    if (!rawTokens || typeof rawTokens !== 'object' || Array.isArray(rawTokens)) {
+      return res.json({ items: [], lang: viewerLang });
+    }
+
+    const entries = Object.entries(rawTokens).slice(0, 100);
+    const validTokenMap = new Map();
+    for (const [id, token] of entries) {
+      const cleanToken = stripControlChars(token);
+      if (isValidEntityId(id) && cleanToken && cleanToken.length <= 128) {
+        validTokenMap.set(id, cleanToken);
+      }
+    }
+
+    if (validTokenMap.size === 0) {
+      return res.json({ items: [], lang: viewerLang });
+    }
+
+    const allRawItems = await storageService.getAllRawItems();
+    const matchedEntries = [];
+
+    for (const rawItem of allRawItems) {
+      const providedToken = validTokenMap.get(rawItem.id);
+      if (!providedToken || !timingSafeTokenMatch(rawItem.reporterToken, providedToken)) {
+        continue;
+      }
+      const claims = rawItem.type === 'found'
+        ? await storageService.getRawClaimsByItemId(rawItem.id)
+        : [];
+      matchedEntries.push({
+        publicItem: storageService.toPublicItem(rawItem),
+        myStatus: resolveMyCaseStatus(rawItem, claims),
+      });
+    }
+
+    matchedEntries.sort(
+      (a, b) => new Date(b.publicItem.createdAt) - new Date(a.publicItem.createdAt)
+    );
+
+    const localized = await translationService.localizeItemsForViewer(
+      matchedEntries.map((e) => e.publicItem),
+      viewerLang
+    );
+
+    const items = localized.map((item, idx) => ({
+      ...item,
+      myStatus: matchedEntries[idx].myStatus,
+    }));
+
+    return res.json({ items, lang: viewerLang });
+  } catch (err) {
+    return next(err);
+  }
+});
+
 router.get('/:id', async (req, res, next) => {
   try {
     if (!isValidEntityId(req.params.id)) {

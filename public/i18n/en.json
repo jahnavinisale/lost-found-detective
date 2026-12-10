@@ -179,5 +179,20 @@
   "safetyCard4Title": "Data Minimization & Safe Meetups",
   "safetyCard4Desc": "Government ID numbers are never stored, sensitive photo previews are hidden, and uploaded ownership proof is deleted when the case closes. Always meet in a public place or security desk and never pay money.",
   "footerTagline": "Lost & Found Detective — Community Recovery & Privacy Bureau",
-  "footerPrivacyNote": "Private marks, ID numbers, and unconsented contacts are never shared publicly."
+  "footerPrivacyNote": "Private marks, ID numbers, and unconsented contacts are never shared publicly.",
+  "navMyCases": "My Cases",
+  "myCasesTitle": "My Cases (This Device)",
+  "myCasesSubtitle": "Only reports created with access tokens saved in this browser are shown. No login required.",
+  "myCasesEmpty": "No saved reports found on this device. File a report to track its status here.",
+  "myCasesWarningText": "Access tokens are saved only in this browser. Clearing them permanently removes your device's access to manage these cases or unlock contact details.",
+  "clearDeviceBtn": "Clear from this device",
+  "clearConfirmPrompt": "Warning: Access to these cases (closing, handover, and private contact sharing) will be lost from this device. Are you sure?",
+  "confirmClearBtn": "Yes, Clear Access Tokens",
+  "cancelClearBtn": "Keep Tokens",
+  "clearedDeviceToast": "Saved case access tokens cleared from this device.",
+  "myStatusOpen": "Open",
+  "myStatusMatched": "Matched",
+  "myStatusVerification": "Verification",
+  "myStatusRecovered": "Recovered",
+  "loadingMyCases": "Checking saved device tokens..."
 }

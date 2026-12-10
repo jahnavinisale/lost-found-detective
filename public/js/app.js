@@ -8,7 +8,7 @@ import { hydrateSvgIcons, iconSvg } from './icons.js';
 const TOKEN_STORAGE_KEY = 'lfd_reporter_tokens';
 const CLAIM_TOKEN_STORAGE_KEY = 'lfd_claim_tokens';
 const DRAFT_STORAGE_KEY = 'lfd_report_draft';
-const VALID_ROUTES = new Set(['home', 'report', 'cases', 'notifications', 'activity', 'safety']);
+const VALID_ROUTES = new Set(['home', 'report', 'cases', 'my-cases', 'notifications', 'activity', 'safety']);
 
 const state = {
   route: 'home',
@@ -83,6 +83,12 @@ const els = {
   searchInput: document.getElementById('searchInput'),
   casesStateBox: document.getElementById('casesStateBox'),
   casesGrid: document.getElementById('casesGrid'),
+  myCasesStateBox: document.getElementById('myCasesStateBox'),
+  myCasesGrid: document.getElementById('myCasesGrid'),
+  clearMyCasesBtn: document.getElementById('clearMyCasesBtn'),
+  clearConfirmBox: document.getElementById('clearConfirmBox'),
+  confirmClearDeviceBtn: document.getElementById('confirmClearDeviceBtn'),
+  cancelClearDeviceBtn: document.getElementById('cancelClearDeviceBtn'),
   markAllReadBtn: document.getElementById('markAllReadBtn'),
   notificationsStateBox: document.getElementById('notificationsStateBox'),
   notificationsList: document.getElementById('notificationsList'),
@@ -283,7 +289,7 @@ function applyRoute(route, { scroll = true } = {}) {
     window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
   }
 
-  if (target === 'cases' || target === 'notifications' || target === 'activity') {
+  if (target === 'cases' || target === 'my-cases' || target === 'notifications' || target === 'activity') {
     refreshAllPanels();
   }
 }
@@ -520,6 +526,73 @@ function animateScoreRings(container = document) {
   });
 }
 
+function formatMyStatusLabel(statusKey) {
+  const map = {
+    open: 'myStatusOpen',
+    matched: 'myStatusMatched',
+    verification: 'myStatusVerification',
+    recovered: 'myStatusRecovered',
+  };
+  return t(map[statusKey] || 'myStatusOpen');
+}
+
+function buildCaseCardHtml(item, { includeMyStatus = false } = {}) {
+  const title = getDisplayTitle(item);
+  const matchCount = Array.isArray(item.matches) ? item.matches.length : 0;
+  const solved = isCaseSolved(item);
+  const statusBadge = item.status === 'returned'
+    ? `<span class="badge badge--returned">${escapeHtml(t('badgeReturned'))}</span>`
+    : item.status === 'resolved'
+      ? `<span class="badge badge--resolved">${escapeHtml(t('badgeResolved'))}</span>`
+      : '';
+  const myStatusBadge = includeMyStatus && item.myStatus
+    ? `<span class="badge badge--status-${escapeHtml(item.myStatus)}">${escapeHtml(formatMyStatusLabel(item.myStatus))}</span>`
+    : '';
+  const shortCaseId = item.id.replace('item_', '').slice(0, 6).toUpperCase();
+  const matchLabel = item.matchesHiddenUntilVerified
+    ? escapeHtml(t('badgePrivacy'))
+    : escapeHtml(t('leadsCount', { count: matchCount }));
+
+  return `
+    <article class="case-card ${item.isUrgent && item.status === 'open' ? 'case-card--urgent' : ''}">
+      <div class="case-folder-tab">
+        <span>FILE #${escapeHtml(shortCaseId)}</span>
+        <span>${escapeHtml(item.type.toUpperCase())}</span>
+      </div>
+      ${solved ? `<div class="solved-stamp" aria-label="${escapeHtml(t('caseSolvedStamp'))}">${escapeHtml(t('caseSolvedStamp'))}</div>` : ''}
+      <div class="case-thumb">${renderThumb(item, title)}</div>
+      <div class="case-body">
+        <div class="badge-row">
+          ${myStatusBadge}
+          ${item.privacyProtected ? `<span class="badge badge--privacy">${iconSvg('shield', 'icon icon--xs')} ${escapeHtml(t('badgePrivacy'))}</span>` : ''}
+          ${item.isUrgent ? `<span class="badge badge--urgent">${escapeHtml(t('badgeUrgent'))}</span>` : ''}
+          <span class="badge badge--${escapeHtml(item.type)}">${escapeHtml(t(item.type === 'lost' ? 'badgeLost' : 'badgeFound'))}</span>
+          ${statusBadge}
+          ${item.hasPrivateDetails ? `<span class="badge badge--secret">${iconSvg('lock', 'icon icon--xs')} ${escapeHtml(t('badgeSecret'))}</span>` : ''}
+        </div>
+        <h3 class="case-title">${escapeHtml(title)}</h3>
+        <p class="case-desc case-desc-clamp">${escapeHtml(getDisplayDescription(item))}</p>
+        <div class="case-meta">
+          <span class="inline-icon-text">${iconSvg('pin', 'icon icon--xs')} <span>${escapeHtml(getDisplayLocation(item))}</span></span>
+          <span class="inline-icon-text">${iconSvg('clock', 'icon icon--xs')} <span>${escapeHtml(item.privacyProtected ? item.eventDate : formatDateTime(item.eventTime))}</span></span>
+        </div>
+        <div class="case-footer">
+          <span class="lead-count">${matchLabel}</span>
+          <button type="button" class="btn-secondary open-dossier-btn" data-id="${escapeHtml(item.id)}">
+            ${escapeHtml(t('inspectCase'))}
+          </button>
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function bindOpenDossierButtons(container) {
+  container?.querySelectorAll('.open-dossier-btn').forEach((btn) => {
+    btn.addEventListener('click', () => openDossier(btn.dataset.id));
+  });
+}
+
 function renderCases(items) {
   if (!items.length) {
     els.casesGrid.innerHTML = '';
@@ -532,58 +605,34 @@ function renderCases(items) {
   }
 
   els.casesStateBox.innerHTML = '';
-  els.casesGrid.innerHTML = items
-    .map((item) => {
-      const title = getDisplayTitle(item);
-      const matchCount = Array.isArray(item.matches) ? item.matches.length : 0;
-      const solved = isCaseSolved(item);
-      const statusBadge = item.status === 'returned'
-        ? `<span class="badge badge--returned">${escapeHtml(t('badgeReturned'))}</span>`
-        : item.status === 'resolved'
-          ? `<span class="badge badge--resolved">${escapeHtml(t('badgeResolved'))}</span>`
-          : '';
-      const shortCaseId = item.id.replace('item_', '').slice(0, 6).toUpperCase();
-      const matchLabel = item.matchesHiddenUntilVerified
-        ? escapeHtml(t('badgePrivacy'))
-        : escapeHtml(t('leadsCount', { count: matchCount }));
+  els.casesGrid.innerHTML = items.map((item) => buildCaseCardHtml(item)).join('');
+  bindOpenDossierButtons(els.casesGrid);
+}
 
-      return `
-        <article class="case-card ${item.isUrgent && item.status === 'open' ? 'case-card--urgent' : ''}">
-          <div class="case-folder-tab">
-            <span>FILE #${escapeHtml(shortCaseId)}</span>
-            <span>${escapeHtml(item.type.toUpperCase())}</span>
-          </div>
-          ${solved ? `<div class="solved-stamp" aria-label="${escapeHtml(t('caseSolvedStamp'))}">${escapeHtml(t('caseSolvedStamp'))}</div>` : ''}
-          <div class="case-thumb">${renderThumb(item, title)}</div>
-          <div class="case-body">
-            <div class="badge-row">
-              ${item.privacyProtected ? `<span class="badge badge--privacy">${iconSvg('shield', 'icon icon--xs')} ${escapeHtml(t('badgePrivacy'))}</span>` : ''}
-              ${item.isUrgent ? `<span class="badge badge--urgent">${escapeHtml(t('badgeUrgent'))}</span>` : ''}
-              <span class="badge badge--${escapeHtml(item.type)}">${escapeHtml(t(item.type === 'lost' ? 'badgeLost' : 'badgeFound'))}</span>
-              ${statusBadge}
-              ${item.hasPrivateDetails ? `<span class="badge badge--secret">${iconSvg('lock', 'icon icon--xs')} ${escapeHtml(t('badgeSecret'))}</span>` : ''}
-            </div>
-            <h3 class="case-title">${escapeHtml(title)}</h3>
-            <p class="case-desc case-desc-clamp">${escapeHtml(getDisplayDescription(item))}</p>
-            <div class="case-meta">
-              <span class="inline-icon-text">${iconSvg('pin', 'icon icon--xs')} <span>${escapeHtml(getDisplayLocation(item))}</span></span>
-              <span class="inline-icon-text">${iconSvg('clock', 'icon icon--xs')} <span>${escapeHtml(item.privacyProtected ? item.eventDate : formatDateTime(item.eventTime))}</span></span>
-            </div>
-            <div class="case-footer">
-              <span class="lead-count">${matchLabel}</span>
-              <button type="button" class="btn-secondary open-dossier-btn" data-id="${escapeHtml(item.id)}">
-                ${escapeHtml(t('inspectCase'))}
-              </button>
-            </div>
-          </div>
-        </article>
-      `;
-    })
+function renderMyCases(items) {
+  if (!els.myCasesGrid || !els.myCasesStateBox) return;
+
+  const hasSavedTokens =
+    Object.keys(getStoredTokens()).length > 0 || Object.keys(getStoredClaimTokens()).length > 0;
+  if (els.clearMyCasesBtn) {
+    els.clearMyCasesBtn.disabled = !hasSavedTokens;
+  }
+
+  if (!items.length) {
+    els.myCasesGrid.innerHTML = '';
+    renderStatePanel(els.myCasesStateBox, {
+      kind: 'empty',
+      icon: 'shield',
+      message: t('myCasesEmpty'),
+    });
+    return;
+  }
+
+  els.myCasesStateBox.innerHTML = '';
+  els.myCasesGrid.innerHTML = items
+    .map((item) => buildCaseCardHtml(item, { includeMyStatus: true }))
     .join('');
-
-  document.querySelectorAll('.open-dossier-btn').forEach((btn) => {
-    btn.addEventListener('click', () => openDossier(btn.dataset.id));
-  });
+  bindOpenDossierButtons(els.myCasesGrid);
 }
 
 function renderNotifications(notifications, unreadCount) {
@@ -701,12 +750,16 @@ function renderActivities(activities) {
 
 async function refreshAllPanels() {
   renderStatePanel(els.casesStateBox, { kind: 'loading', icon: 'search', message: t('loadingCases') });
+  renderStatePanel(els.myCasesStateBox, { kind: 'loading', icon: 'shield', message: t('loadingMyCases') });
   renderStatePanel(els.notificationsStateBox, { kind: 'loading', icon: 'bell', message: t('loadingNotifications') });
   renderStatePanel(els.activityStateBox, { kind: 'loading', icon: 'activity', message: t('loadingActivity') });
 
   try {
-    const [itemsRes, notifRes, actRes] = await Promise.all([
+    const savedTokens = getStoredTokens();
+    const hasTokens = Object.keys(savedTokens).length > 0;
+    const [itemsRes, myCasesRes, notifRes, actRes] = await Promise.all([
       api.fetchItems({ type: state.filter, q: state.search, lang: getLanguage() }),
+      hasTokens ? api.fetchMyCases({ tokens: savedTokens, lang: getLanguage() }) : Promise.resolve({ items: [] }),
       api.fetchNotifications(),
       api.fetchActivities(state.agentFilter),
       refreshHealth(),
@@ -717,14 +770,17 @@ async function refreshAllPanels() {
     state.activities = actRes.activities;
 
     renderCases(itemsRes.items);
+    renderMyCases(myCasesRes.items || []);
     renderNotifications(notifRes.notifications, notifRes.unreadCount);
     renderActivities(actRes.activities);
   } catch (err) {
     const errMsg = `${t('errorLoadTitle')} ${err.message}`;
     els.casesGrid.innerHTML = '';
+    if (els.myCasesGrid) els.myCasesGrid.innerHTML = '';
     els.notificationsList.innerHTML = '';
     els.activityList.innerHTML = '';
     renderStatePanel(els.casesStateBox, { kind: 'error', icon: 'alert', message: errMsg, onRetry: refreshAllPanels });
+    renderStatePanel(els.myCasesStateBox, { kind: 'error', icon: 'alert', message: errMsg, onRetry: refreshAllPanels });
     renderStatePanel(els.notificationsStateBox, { kind: 'error', icon: 'alert', message: errMsg, onRetry: refreshAllPanels });
     renderStatePanel(els.activityStateBox, { kind: 'error', icon: 'alert', message: errMsg, onRetry: refreshAllPanels });
   }
@@ -1544,6 +1600,33 @@ function bindEvents() {
     await api.markAllNotificationsRead();
     await refreshAllPanels();
   });
+
+  if (els.clearMyCasesBtn && els.clearConfirmBox) {
+    els.clearMyCasesBtn.addEventListener('click', () => {
+      els.clearConfirmBox.classList.remove('hidden');
+      els.confirmClearDeviceBtn?.focus();
+    });
+  }
+
+  if (els.cancelClearDeviceBtn && els.clearConfirmBox) {
+    els.cancelClearDeviceBtn.addEventListener('click', () => {
+      els.clearConfirmBox.classList.add('hidden');
+      els.clearMyCasesBtn?.focus();
+    });
+  }
+
+  if (els.confirmClearDeviceBtn && els.clearConfirmBox) {
+    els.confirmClearDeviceBtn.addEventListener('click', async () => {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+      localStorage.removeItem(CLAIM_TOKEN_STORAGE_KEY);
+      els.clearConfirmBox.classList.add('hidden');
+      showToast(t('clearedDeviceToast'));
+      await refreshAllPanels();
+      if (state.activeItemId) {
+        await openDossier(state.activeItemId);
+      }
+    });
+  }
 
   els.agentFilterSelect.addEventListener('change', async () => {
     state.agentFilter = els.agentFilterSelect.value;

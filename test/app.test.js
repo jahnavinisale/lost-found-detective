@@ -94,7 +94,9 @@ test('CSS, HTML, icons, and nightCityBg include multi-page routing, 4-layer nigh
   assert.match(html, /id="mobileMenuBtn"/);
   assert.match(html, /id="mobileNavDrawer"/);
   assert.match(html, /class="site-footer"/);
-  for (const page of ['home', 'report', 'cases', 'notifications', 'activity', 'safety']) {
+  assert.match(html, /id="clearMyCasesBtn"/);
+  assert.match(html, /id="clearConfirmBox"/);
+  for (const page of ['home', 'report', 'cases', 'my-cases', 'notifications', 'activity', 'safety']) {
     assert.ok(html.includes(`data-page="${page}"`), `Missing page section for ${page}`);
   }
   assert.match(bgJs, /visibilitychange/);
@@ -992,6 +994,131 @@ test('security headers, upload validation, private /uploads guard, closed-case c
       }
     }
     assert.equal(hit429, true, 'Write rate limiter must return HTTP 429 on bursts');
+  } finally {
+    geminiService.isConfigured = originalIsConfigured;
+    server.close();
+    cleanWorkspaceArtifacts();
+  }
+});
+
+test('My Cases returns only token-owned reports with Open/Matched/Verification/Recovered status and zero cross-user leaks', async () => {
+  cleanWorkspaceArtifacts();
+
+  const originalIsConfigured = geminiService.isConfigured;
+  geminiService.isConfigured = () => false;
+
+  const app = require('../server');
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+
+  try {
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    // Another user's report (should NEVER be returned to browser A)
+    const otherFd = new FormData();
+    otherFd.append('type', 'found');
+    otherFd.append('description', 'Found silver watch near pool');
+    otherFd.append('location', 'Swimming Pool');
+    otherFd.append('eventTime', '2026-12-10T09:00');
+    otherFd.append('contactDetails', 'other-user@example.com');
+    otherFd.append('privateDetails', 'Secret band clasp');
+    const otherRes = await fetch(`${base}/api/items`, { method: 'POST', body: otherFd }).then((r) => r.json());
+
+    // User A files two reports: a standalone lost item (open) and a found item (progresses matched -> verification -> recovered)
+    const lostOpenFd = new FormData();
+    lostOpenFd.append('type', 'lost');
+    lostOpenFd.append('description', 'Red insulated water bottle');
+    lostOpenFd.append('location', 'Gymnasium');
+    lostOpenFd.append('eventTime', '2026-12-10T08:30');
+    const lostOpenJson = await fetch(`${base}/api/items`, { method: 'POST', body: lostOpenFd }).then((r) => r.json());
+
+    const foundFd = new FormData();
+    foundFd.append('type', 'found');
+    foundFd.append('description', 'Black leather backpack with books');
+    foundFd.append('location', 'Library Study Hall');
+    foundFd.append('eventTime', '2026-12-10T10:30');
+    foundFd.append('contactDetails', 'usera@example.com');
+    foundFd.append('privateDetails', 'Blue enamel pin inside front pocket');
+    const foundJson = await fetch(`${base}/api/items`, { method: 'POST', body: foundFd }).then((r) => r.json());
+
+    // Opposite-type match triggers Matched state on a matching report
+    const matchingLostFd = new FormData();
+    matchingLostFd.append('type', 'lost');
+    matchingLostFd.append('description', 'Lost black leather backpack');
+    matchingLostFd.append('location', 'Library Study Hall');
+    matchingLostFd.append('eventTime', '2026-12-10T10:00');
+    const matchingLostJson = await fetch(`${base}/api/items`, { method: 'POST', body: matchingLostFd }).then((r) => r.json());
+
+    // Send User A tokens PLUS a forged guess for otherRes.item.id
+    const res1Text = await fetch(`${base}/api/items/my-cases`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tokens: {
+          [lostOpenJson.item.id]: lostOpenJson.reporterToken,
+          [foundJson.item.id]: foundJson.reporterToken,
+          [matchingLostJson.item.id]: matchingLostJson.reporterToken,
+          [otherRes.item.id]: 'forged-wrong-token',
+          'invalid$id': 'abc',
+        },
+        lang: 'en',
+      }),
+    }).then((r) => r.text());
+
+    assert.equal(res1Text.includes(otherRes.item.id), false);
+    assert.equal(res1Text.includes('other-user@example.com'), false);
+    assert.equal(res1Text.includes('Secret band clasp'), false);
+    assert.equal(res1Text.includes('Blue enamel pin inside front pocket'), false);
+    assert.equal(res1Text.includes('usera@example.com'), false);
+
+    const res1 = JSON.parse(res1Text);
+    assert.equal(res1.items.length, 3);
+    const byId1 = new Map(res1.items.map((i) => [i.id, i]));
+    assert.equal(byId1.get(lostOpenJson.item.id).myStatus, 'open');
+    assert.equal(byId1.get(matchingLostJson.item.id).myStatus, 'matched');
+
+    // Start verification on User A's found item -> myStatus becomes 'verification'
+    await fetch(`${base}/api/items/${foundJson.item.id}/claims/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ claimantName: 'Owner Sam' }),
+    });
+
+    const res2 = await fetch(`${base}/api/items/my-cases`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tokens: { [foundJson.item.id]: foundJson.reporterToken },
+        lang: 'en',
+      }),
+    }).then((r) => r.json());
+    assert.equal(res2.items[0].myStatus, 'verification');
+
+    // Mark returned -> myStatus becomes 'recovered'
+    await fetch(`${base}/api/items/${foundJson.item.id}/return`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reporterToken: foundJson.reporterToken }),
+    });
+
+    const res3 = await fetch(`${base}/api/items/my-cases`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tokens: { [foundJson.item.id]: foundJson.reporterToken },
+        lang: 'en',
+      }),
+    }).then((r) => r.json());
+    assert.equal(res3.items[0].myStatus, 'recovered');
+
+    // Empty tokens -> empty array
+    const resEmpty = await fetch(`${base}/api/items/my-cases`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tokens: {} }),
+    }).then((r) => r.json());
+    assert.deepEqual(resEmpty.items, []);
   } finally {
     geminiService.isConfigured = originalIsConfigured;
     server.close();

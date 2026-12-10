@@ -52,6 +52,7 @@
         <a href="#/home" class="nav-link active" data-route="home" aria-current="page" data-i18n="navHome">Home</a>
         <a href="#/report" class="nav-link" data-route="report" data-i18n="navReport">Report</a>
         <a href="#/cases" class="nav-link" data-route="cases" data-i18n="navCases">Case Board</a>
+        <a href="#/my-cases" class="nav-link" data-route="my-cases" data-i18n="navMyCases">My Cases</a>
         <a href="#/notifications" class="nav-link" data-route="notifications">
           <span data-i18n="navNotifications">Notifications</span>
           <span id="notifNavCount" class="nav-pill">0</span>
@@ -93,6 +94,7 @@
       <a href="#/home" class="mobile-nav-link active" data-route="home" data-i18n="navHome">Home</a>
       <a href="#/report" class="mobile-nav-link" data-route="report" data-i18n="navReport">Report</a>
       <a href="#/cases" class="mobile-nav-link" data-route="cases" data-i18n="navCases">Case Board</a>
+      <a href="#/my-cases" class="mobile-nav-link" data-route="my-cases" data-i18n="navMyCases">My Cases</a>
       <a href="#/notifications" class="mobile-nav-link" data-route="notifications">
         <span data-i18n="navNotifications">Notifications</span>
         <span id="notifMobileCount" class="nav-pill">0</span>
@@ -401,6 +403,49 @@
       </div>
     </section>
 
+    <!-- PAGE 3B: MY CASES -->
+    <section class="page-view hidden" data-page="my-cases" aria-labelledby="myCasesPageTitle">
+      <div class="panel glass-card">
+        <div class="board-header">
+          <div>
+            <h2 id="myCasesPageTitle" data-i18n="myCasesTitle">My Cases (This Device)</h2>
+            <p class="subtitle" data-i18n="myCasesSubtitle">
+              Only reports created with access tokens saved in this browser are shown. No login required.
+            </p>
+          </div>
+          <div class="board-controls">
+            <button type="button" id="clearMyCasesBtn" class="btn-secondary btn-danger-outline" data-i18n="clearDeviceBtn">
+              Clear from this device
+            </button>
+          </div>
+        </div>
+
+        <div class="safety-tip-banner" role="note">
+          <span data-icon="alert" data-icon-class="icon icon--sm"></span>
+          <span data-i18n="myCasesWarningText">
+            Access tokens are saved only in this browser. Clearing them permanently removes your device's access to manage these cases or unlock contact details.
+          </span>
+        </div>
+
+        <div id="clearConfirmBox" class="clear-confirm-box hidden" role="alertdialog" aria-labelledby="clearConfirmText">
+          <p id="clearConfirmText" style="margin:0 0 10px;" data-i18n="clearConfirmPrompt">
+            Warning: Access to these cases (closing, handover, and private contact sharing) will be lost from this device. Are you sure?
+          </p>
+          <div class="submit-actions">
+            <button type="button" id="confirmClearDeviceBtn" class="btn-danger-solid" data-i18n="confirmClearBtn">
+              Yes, Clear Access Tokens
+            </button>
+            <button type="button" id="cancelClearDeviceBtn" class="btn-secondary" data-i18n="cancelClearBtn">
+              Keep Tokens
+            </button>
+          </div>
+        </div>
+
+        <div id="myCasesStateBox"></div>
+        <div id="myCasesGrid" class="cases-grid"></div>
+      </div>
+    </section>
+
     <!-- PAGE 4: NOTIFICATIONS -->
     <section class="page-view hidden" data-page="notifications" aria-labelledby="notifPageTitle">
       <div class="panel glass-card">
@@ -494,6 +539,7 @@
         <a href="#/home" data-i18n="navHome">Home</a>
         <a href="#/report" data-i18n="navReport">Report</a>
         <a href="#/cases" data-i18n="navCases">Case Board</a>
+        <a href="#/my-cases" data-i18n="navMyCases">My Cases</a>
         <a href="#/safety" data-i18n="navSafety">Safety &amp; Privacy</a>
       </div>
     </div>

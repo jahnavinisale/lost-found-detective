@@ -56,7 +56,7 @@ function createApp(options = {}) {
 
   app.use('/api', apiLimiter);
   app.use('/api/items', (req, res, next) => {
-    if (req.method === 'POST') {
+    if (req.method === 'POST' && req.path !== '/my-cases') {
       return writeLimiter(req, res, next);
     }
     return next();

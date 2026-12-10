@@ -499,9 +499,9 @@ async function agreeToShareContact(rawItem, rawClaim, { accessToken, contactDeta
   const patch = role === 'finder'
     ? { finderConsent: true }
     : {
-        ownerConsent: true,
-        ...(cleanContact ? { claimantContact: cleanContact } : {}),
-      };
+      ownerConsent: true,
+      ...(cleanContact ? { claimantContact: cleanContact } : {}),
+    };
 
   const updatedClaim = await storageService.updateClaim(rawClaim.id, patch);
 

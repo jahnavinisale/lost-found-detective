@@ -1125,3 +1125,62 @@ test('My Cases returns only token-owned reports with Open/Matched/Verification/R
     cleanWorkspaceArtifacts();
   }
 });
+
+test('Vercel config resolves /tmp storage, conditional listen, vercel.json routes, and serves public + normal uploaded images', async () => {
+  cleanWorkspaceArtifacts();
+
+  const vercelPaths = config.resolvePaths({ VERCEL: '1' });
+  assert.equal(vercelPaths.isVercel, true);
+  assert.equal(vercelPaths.dataDir, '/tmp/data');
+  assert.equal(vercelPaths.dataFile, '/tmp/data/items.json');
+  assert.equal(vercelPaths.uploadsDir, '/tmp/uploads');
+
+  const localPaths = config.resolvePaths({});
+  assert.equal(localPaths.isVercel, false);
+  assert.equal(localPaths.dataDir, path.join(ROOT, 'data'));
+  assert.equal(localPaths.uploadsDir, path.join(ROOT, 'uploads'));
+
+  const serverSrc = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  assert.match(serverSrc, /!config\.isVercel/);
+  assert.match(serverSrc, /module\.exports = app;/);
+
+  const vercelConfig = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
+  const routeDests = new Set(vercelConfig.routes.map((r) => `${r.src}=>${r.dest || ''}`));
+  assert.ok(routeDests.has('/api/(.*)=>/server.js'));
+  assert.ok(routeDests.has('/uploads/(.*)=>/server.js'));
+  assert.ok(routeDests.has('^/$=>/public/index.html'));
+
+  const originalIsConfigured = geminiService.isConfigured;
+  geminiService.isConfigured = () => false;
+
+  const app = require('../server');
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+
+  try {
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    // Normal uploaded item image must display (HTTP 200 with matching PNG bytes)
+    const fd = new FormData();
+    fd.append('type', 'lost');
+    fd.append('description', 'Blue canvas tote bag');
+    fd.append('location', 'West Courtyard');
+    fd.append('eventTime', '2026-12-10T10:00');
+    fd.append('image', new Blob([SAMPLE_PNG], { type: 'image/png' }), 'tote.png');
+
+    const createdRes = await fetch(`${base}/api/items`, { method: 'POST', body: fd });
+    assert.equal(createdRes.status, 201);
+    const createdJson = await createdRes.json();
+    assert.match(createdJson.item.imageUrl, /^\/uploads\/item-/);
+
+    const imgRes = await fetch(`${base}${createdJson.item.imageUrl}`);
+    assert.equal(imgRes.status, 200);
+    const imgBuf = Buffer.from(await imgRes.arrayBuffer());
+    assert.deepEqual(imgBuf, SAMPLE_PNG);
+  } finally {
+    geminiService.isConfigured = originalIsConfigured;
+    server.close();
+    cleanWorkspaceArtifacts();
+  }
+});

@@ -86,11 +86,21 @@ flowchart TD
    ```
    Open [http://localhost:3000](http://localhost:3000) in your browser.
 
+### Deploying on Vercel
+
+This repository includes [vercel.json](vercel.json) so the Express app deploys cleanly to Vercel without breaking local development:
+
+1. Import the GitHub repo in the Vercel Dashboard (framework preset: **Other**).
+2. Add optional environment variables (`GEMINI_API_KEY`, `GEMINI_MODEL`) in Vercel Project Settings.
+3. Deploy — `server.js` exports `app` without calling `app.listen()` on Vercel, static assets load from `public/`, and `/api/*` + `/uploads/*` route to Express.
+
+> **Important Note on Vercel Demo Data:** When running on Vercel (`process.env.VERCEL`), `data/items.json` and uploaded photos are written strictly to `/tmp` (`/tmp/data` and `/tmp/uploads`). **Data and uploaded images on the Vercel demo are temporary** and may reset on cold starts or across serverless function instances.
+
 ---
 
 ## Running Tests
 
-All 8 test suites in `test/app.test.js` run with `node --test` and mock `geminiService` deterministically (no external API calls required):
+All 10 test suites in `test/app.test.js` run with `node --test` and mock `geminiService` deterministically (no external API calls required):
 
 ```bash
 npm test
@@ -102,7 +112,9 @@ Tested coverage includes:
 - Multilingual urgent prioritization, PII redaction, 3-question verification, one-time handover code redemption, and return closure.
 - High-value privacy redaction across `/api/items`, `/api/items/:id`, `/api/items?q=...`, `/api/claims`, `/api/notifications`, and `/api/activity`, plus automatic proof deletion.
 - Token-gated contact exchange isolation (cross-claim and untokened requests rejected with `403`).
-- Security headers, magic-byte upload checks, `/uploads` protection for private/proof files, closed-case claim blocking (`409`), and burst rate limiting (`429`).
+- Security headers, magic-byte upload checks, `/uploads` serving for public images and protection for private/proof files, closed-case claim blocking (`409`), and burst rate limiting (`429`).
+- **My Cases** page (`POST /api/items/my-cases`) token isolation and status tracking (`open`, `matched`, `verification`, `recovered`).
+- Vercel `/tmp` path resolution, conditional `listen`, `vercel.json` routing, and uploaded image serving.
 
 ---
 

@@ -30,6 +30,9 @@ function createApp(options = {}) {
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
   app.use(express.static(config.publicDir));
+  app.get('/', (_req, res) => {
+    res.sendFile(path.join(config.publicDir, 'index.html'));
+  });
 
   // Protect uploads: never serve proof files publicly, and never serve hidden high-value/sensitive images.
   app.use('/uploads', async (req, res, next) => {
@@ -87,7 +90,7 @@ function createApp(options = {}) {
 const app = createApp();
 app.createApp = createApp;
 
-if (require.main === module) {
+if (require.main === module && !config.isVercel) {
   app.listen(config.port, () => {
     console.log(`Lost & Found Detective listening on http://localhost:${config.port}`);
   });

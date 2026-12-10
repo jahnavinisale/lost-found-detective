@@ -3,13 +3,15 @@ import { getLanguage, loadLanguage, t } from './i18n.js';
 import { attachVoiceButton, isVoiceSupported } from './voice.js';
 import { initNightCityBackground } from './nightCityBg.js';
 import { createVictoryGameController } from './victoryGame.js';
+import { hydrateSvgIcons, iconSvg } from './icons.js';
 
 const TOKEN_STORAGE_KEY = 'lfd_reporter_tokens';
 const CLAIM_TOKEN_STORAGE_KEY = 'lfd_claim_tokens';
 const DRAFT_STORAGE_KEY = 'lfd_report_draft';
+const VALID_ROUTES = new Set(['home', 'report', 'cases', 'notifications', 'activity', 'safety']);
 
 const state = {
-  view: 'board',
+  route: 'home',
   filter: 'all',
   search: '',
   agentFilter: 'all',
@@ -22,6 +24,7 @@ const state = {
   unlockedVictoryItems: new Set(),
   skippedVictoryItems: new Set(),
   pendingImageFile: null,
+  mobileMenuOpen: false,
 };
 
 let victoryGame = null;
@@ -33,11 +36,17 @@ const els = {
   languageSwitcher: document.getElementById('languageSwitcher'),
   notifBellBtn: document.getElementById('notifBellBtn'),
   notifUnreadBadge: document.getElementById('notifUnreadBadge'),
+  notifNavCount: document.getElementById('notifNavCount'),
+  notifMobileCount: document.getElementById('notifMobileCount'),
   aiStatusBadge: document.getElementById('aiStatusBadge'),
+  mobileMenuBtn: document.getElementById('mobileMenuBtn'),
+  mobileMenuIcon: document.getElementById('mobileMenuIcon'),
+  mobileNavDrawer: document.getElementById('mobileNavDrawer'),
+  navLinks: document.querySelectorAll('[data-route]'),
+  pageViews: document.querySelectorAll('.page-view'),
   toastBanner: document.getElementById('toastBanner'),
   heroLostBtn: document.getElementById('heroLostBtn'),
   heroFoundBtn: document.getElementById('heroFoundBtn'),
-  reportSection: document.getElementById('reportSection'),
   wizardStepCounter: document.getElementById('wizardStepCounter'),
   wizardPercent: document.getElementById('wizardPercent'),
   wizardProgressBar: document.getElementById('wizardProgressBar'),
@@ -50,6 +59,7 @@ const els = {
   reportScanner: document.getElementById('reportScanner'),
   typeButtons: document.querySelectorAll('.toggle-btn'),
   itemType: document.getElementById('itemType'),
+  privacyProtectedInput: document.getElementById('privacyProtectedInput'),
   uploadBox: document.getElementById('uploadBox'),
   itemImage: document.getElementById('itemImage'),
   uploadPlaceholder: document.getElementById('uploadPlaceholder'),
@@ -69,19 +79,15 @@ const els = {
   formMessage: document.getElementById('formMessage'),
   submitReportBtn: document.getElementById('submitReportBtn'),
   retrySubmitBtn: document.getElementById('retrySubmitBtn'),
-  workspaceTabs: document.querySelectorAll('.workspace-tab'),
-  viewBoard: document.getElementById('viewBoard'),
-  viewNotifications: document.getElementById('viewNotifications'),
-  viewActivity: document.getElementById('viewActivity'),
-  notifTabCount: document.getElementById('notifTabCount'),
-  activityTabCount: document.getElementById('activityTabCount'),
   filterButtons: document.querySelectorAll('.filter-btn'),
   searchInput: document.getElementById('searchInput'),
+  casesStateBox: document.getElementById('casesStateBox'),
   casesGrid: document.getElementById('casesGrid'),
-  emptyState: document.getElementById('emptyState'),
   markAllReadBtn: document.getElementById('markAllReadBtn'),
+  notificationsStateBox: document.getElementById('notificationsStateBox'),
   notificationsList: document.getElementById('notificationsList'),
   agentFilterSelect: document.getElementById('agentFilterSelect'),
+  activityStateBox: document.getElementById('activityStateBox'),
   activityList: document.getElementById('activityList'),
   confettiLayer: document.getElementById('confettiLayer'),
   dossierModal: document.getElementById('dossierModal'),
@@ -102,7 +108,7 @@ function escapeHtml(value) {
 function formatDateTime(value) {
   if (!value) return 'Unknown time';
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return escapeHtml(value);
+  if (Number.isNaN(date.getTime())) return String(value);
   return date.toLocaleString();
 }
 
@@ -149,6 +155,7 @@ function saveClaimToken(claimId, token) {
 function saveDraft() {
   const draft = {
     type: els.itemType.value,
+    privacyProtected: Boolean(els.privacyProtectedInput?.checked),
     description: els.description.value,
     location: els.location.value,
     eventTime: els.eventTime.value,
@@ -175,6 +182,7 @@ function restoreDraftIfPresent() {
     if (!raw) return;
     const draft = JSON.parse(raw);
     if (draft.type === 'found' || draft.type === 'lost') setReportType(draft.type);
+    if (els.privacyProtectedInput) els.privacyProtectedInput.checked = Boolean(draft.privacyProtected);
     if (draft.description) els.description.value = draft.description;
     if (draft.location) els.location.value = draft.location;
     if (draft.eventTime) els.eventTime.value = draft.eventTime;
@@ -225,12 +233,67 @@ function hideFormMessage() {
 function setReportType(type) {
   els.itemType.value = type;
   els.typeButtons.forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.type === type);
+    const active = btn.dataset.type === type;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
   });
   const isFound = type === 'found';
   els.privateDetailsGroup.classList.toggle('hidden', !isFound);
   if (!isFound) {
     els.privateDetails.value = '';
+  }
+}
+
+/* Hash Routing & Mobile Navigation */
+function parseHashRoute() {
+  const raw = (window.location.hash || '').replace(/^#\/?/, '').split('?')[0].trim().toLowerCase();
+  return VALID_ROUTES.has(raw) ? raw : 'home';
+}
+
+function setMobileMenu(open) {
+  state.mobileMenuOpen = Boolean(open);
+  els.mobileNavDrawer.classList.toggle('hidden', !state.mobileMenuOpen);
+  els.mobileMenuBtn.setAttribute('aria-expanded', state.mobileMenuOpen ? 'true' : 'false');
+  els.mobileMenuIcon.innerHTML = iconSvg(state.mobileMenuOpen ? 'close' : 'menu', 'icon icon--md');
+}
+
+function applyRoute(route, { scroll = true } = {}) {
+  const target = VALID_ROUTES.has(route) ? route : 'home';
+  state.route = target;
+
+  els.pageViews.forEach((view) => {
+    const isMatch = view.dataset.page === target;
+    view.classList.toggle('hidden', !isMatch);
+    view.classList.toggle('page-active', isMatch);
+  });
+
+  els.navLinks.forEach((link) => {
+    const isMatch = link.dataset.route === target;
+    link.classList.toggle('active', isMatch);
+    if (isMatch) {
+      link.setAttribute('aria-current', 'page');
+    } else {
+      link.removeAttribute('aria-current');
+    }
+  });
+
+  setMobileMenu(false);
+
+  if (scroll) {
+    window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+  }
+
+  if (target === 'cases' || target === 'notifications' || target === 'activity') {
+    refreshAllPanels();
+  }
+}
+
+function navigateTo(route) {
+  const target = VALID_ROUTES.has(route) ? route : 'home';
+  if (window.location.hash === `#/${target}`) {
+    applyRoute(target);
+  } else {
+    window.location.hash = `#/${target}`;
   }
 }
 
@@ -253,9 +316,11 @@ function goToWizardStep(step) {
 
   els.wizardStepPills.forEach((pill) => {
     const s = Number(pill.dataset.step);
-    pill.classList.toggle('active', s === nextStep);
+    const active = s === nextStep;
+    pill.classList.toggle('active', active);
     pill.classList.toggle('done', s < nextStep);
-    if (s === nextStep) {
+    pill.setAttribute('aria-selected', active ? 'true' : 'false');
+    if (active) {
       pill.setAttribute('aria-current', 'step');
     } else {
       pill.removeAttribute('aria-current');
@@ -267,21 +332,25 @@ function goToWizardStep(step) {
   });
 }
 
-function switchView(view) {
-  state.view = view;
-  els.workspaceTabs.forEach((tab) => {
-    tab.classList.toggle('active', tab.dataset.view === view);
-  });
-  els.viewBoard.classList.toggle('hidden', view !== 'board');
-  els.viewNotifications.classList.toggle('hidden', view !== 'notifications');
-  els.viewActivity.classList.toggle('hidden', view !== 'activity');
-}
+const ALLOWED_IMAGE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
 
 function previewSelectedFile(file) {
   if (!file) {
     clearImageSelection();
     return;
   }
+  if (!ALLOWED_IMAGE_MIME.has(file.type)) {
+    clearImageSelection();
+    showFormMessage('Only JPEG, PNG, WEBP, and GIF images are allowed.', 'error');
+    return;
+  }
+  if (file.size > MAX_IMAGE_SIZE_BYTES) {
+    clearImageSelection();
+    showFormMessage('Image size cannot exceed 5 MB.', 'error');
+    return;
+  }
+  hideFormMessage();
   state.pendingImageFile = file;
   const reader = new FileReader();
   reader.onload = () => {
@@ -295,7 +364,7 @@ function previewSelectedFile(file) {
 function clearImageSelection() {
   els.itemImage.value = '';
   state.pendingImageFile = null;
-  els.imagePreview.src = '';
+  els.imagePreview.removeAttribute('src');
   els.imagePreviewWrap.classList.add('hidden');
   els.uploadPlaceholder.classList.remove('hidden');
 }
@@ -303,7 +372,7 @@ function clearImageSelection() {
 function launchConfetti() {
   if (prefersReducedMotion() || !els.confettiLayer) return;
 
-  const colors = ['#fbbf24', '#34d399', '#38bdf8', '#f97316', '#fde68a'];
+  const colors = ['#2563EB', '#16A34A', '#F59E0B', '#60A5FA', '#0F172A'];
   els.confettiLayer.innerHTML = '';
   els.confettiLayer.classList.remove('hidden');
 
@@ -326,26 +395,19 @@ function launchConfetti() {
   }, 3000);
 }
 
-function initScrollReveal() {
-  const nodes = document.querySelectorAll('.reveal');
-  if (prefersReducedMotion() || typeof IntersectionObserver === 'undefined') {
-    nodes.forEach((n) => n.classList.add('is-visible'));
-    return;
+/* Reusable Loading, Empty & Error States */
+function renderStatePanel(container, { kind, icon, message, onRetry = null }) {
+  if (!container) return;
+  container.innerHTML = `
+    <div class="state-panel ${kind === 'error' ? 'state-panel--error' : ''}">
+      ${iconSvg(icon, 'icon icon--md')}
+      <p style="margin:0;">${escapeHtml(message)}</p>
+      ${onRetry ? `<button type="button" class="btn-secondary state-retry-btn">${escapeHtml(t('retryAction'))}</button>` : ''}
+    </div>
+  `;
+  if (onRetry) {
+    container.querySelector('.state-retry-btn')?.addEventListener('click', onRetry);
   }
-
-  const observer = new IntersectionObserver(
-    (entries) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('is-visible');
-          observer.unobserve(entry.target);
-        }
-      });
-    },
-    { threshold: 0.08 }
-  );
-
-  nodes.forEach((node) => observer.observe(node));
 }
 
 async function refreshHealth() {
@@ -354,14 +416,17 @@ async function refreshHealth() {
     els.statLost.textContent = health.counts.lost;
     els.statFound.textContent = health.counts.found;
     els.statResolved.textContent = health.counts.resolved;
-    els.notifUnreadBadge.textContent = health.counts.unreadNotifications || 0;
+    const unread = health.counts.unreadNotifications || 0;
+    els.notifUnreadBadge.textContent = unread;
+    if (els.notifNavCount) els.notifNavCount.textContent = unread;
+    if (els.notifMobileCount) els.notifMobileCount.textContent = unread;
 
     if (health.geminiConfigured) {
-      els.aiStatusBadge.textContent = t('aiReady', { model: health.geminiModel });
-      els.aiStatusBadge.className = 'ai-badge ai-badge--ok';
+      els.aiStatusBadge.innerHTML = `${iconSvg('sparkles', 'icon icon--xs')} <span>${escapeHtml(t('aiReady'))}</span>`;
+      els.aiStatusBadge.className = 'ai-badge ai-badge--ok inline-icon-text';
     } else {
-      els.aiStatusBadge.textContent = t('aiFallback');
-      els.aiStatusBadge.className = 'ai-badge ai-badge--warn';
+      els.aiStatusBadge.innerHTML = `${iconSvg('search', 'icon icon--xs')} <span>${escapeHtml(t('aiFallback'))}</span>`;
+      els.aiStatusBadge.className = 'ai-badge ai-badge--warn inline-icon-text';
     }
   } catch {
     els.aiStatusBadge.textContent = t('aiOffline');
@@ -381,11 +446,15 @@ function getDisplayTitle(item) {
   return item.localizedItemName || item.aiProfile?.itemName || getDisplayDescription(item).slice(0, 48);
 }
 
+function isSafeUploadUrl(url) {
+  return typeof url === 'string' && /^\/uploads\/[a-zA-Z0-9._-]+$/.test(url);
+}
+
 function renderThumb(item, title) {
   if (item.sensitiveImageDetected || item.publicImageHidden) {
-    return `<div class="case-thumb-sensitive">${escapeHtml(t('sensitiveImageHidden'))}</div>`;
+    return `<div class="case-thumb-sensitive">${iconSvg('shield', 'icon icon--sm')} <span>${escapeHtml(t('sensitiveImageHidden'))}</span></div>`;
   }
-  if (item.imageUrl) {
+  if (isSafeUploadUrl(item.imageUrl)) {
     return `<img src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(title)}" />`;
   }
   return `<div class="case-thumb-empty">${escapeHtml(t('noPhoto'))}</div>`;
@@ -400,10 +469,7 @@ function renderScannerHtml() {
         <div class="radar-sweep"></div>
         <span class="radar-blip radar-blip--a"></span>
         <span class="radar-blip radar-blip--b"></span>
-        <svg class="scanner-glass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="11" cy="11" r="7"></circle>
-          <line x1="16.65" y1="16.65" x2="21" y2="21"></line>
-        </svg>
+        <span class="scanner-glass">${iconSvg('search', 'icon icon--sm')}</span>
       </div>
       <div class="scanner-copy">
         <strong>${escapeHtml(t('scanningClues'))}</strong>
@@ -422,7 +488,7 @@ function renderScoreRing(score) {
   const initialOffset = prefersReducedMotion() ? targetOffset : circumference;
 
   return `
-    <div class="score-ring ${tierClass}" data-target-offset="${targetOffset.toFixed(2)}" data-circumference="${circumference.toFixed(2)}">
+    <div class="score-ring ${tierClass}" data-target-offset="${targetOffset.toFixed(2)}">
       <svg viewBox="0 0 58 58" aria-hidden="true">
         <circle class="score-ring-track" cx="29" cy="29" r="${radius}"></circle>
         <circle
@@ -457,11 +523,15 @@ function animateScoreRings(container = document) {
 function renderCases(items) {
   if (!items.length) {
     els.casesGrid.innerHTML = '';
-    els.emptyState.classList.remove('hidden');
+    renderStatePanel(els.casesStateBox, {
+      kind: 'empty',
+      icon: 'clipboard',
+      message: t('emptyCases'),
+    });
     return;
   }
 
-  els.emptyState.classList.add('hidden');
+  els.casesStateBox.innerHTML = '';
   els.casesGrid.innerHTML = items
     .map((item) => {
       const title = getDisplayTitle(item);
@@ -473,7 +543,6 @@ function renderCases(items) {
           ? `<span class="badge badge--resolved">${escapeHtml(t('badgeResolved'))}</span>`
           : '';
       const shortCaseId = item.id.replace('item_', '').slice(0, 6).toUpperCase();
-
       const matchLabel = item.matchesHiddenUntilVerified
         ? escapeHtml(t('badgePrivacy'))
         : escapeHtml(t('leadsCount', { count: matchCount }));
@@ -488,17 +557,17 @@ function renderCases(items) {
           <div class="case-thumb">${renderThumb(item, title)}</div>
           <div class="case-body">
             <div class="badge-row">
-              ${item.privacyProtected ? `<span class="badge badge--privacy">${escapeHtml(t('badgePrivacy'))}</span>` : ''}
+              ${item.privacyProtected ? `<span class="badge badge--privacy">${iconSvg('shield', 'icon icon--xs')} ${escapeHtml(t('badgePrivacy'))}</span>` : ''}
               ${item.isUrgent ? `<span class="badge badge--urgent">${escapeHtml(t('badgeUrgent'))}</span>` : ''}
               <span class="badge badge--${escapeHtml(item.type)}">${escapeHtml(t(item.type === 'lost' ? 'badgeLost' : 'badgeFound'))}</span>
               ${statusBadge}
-              ${item.hasPrivateDetails ? `<span class="badge badge--secret">${escapeHtml(t('badgeSecret'))}</span>` : ''}
+              ${item.hasPrivateDetails ? `<span class="badge badge--secret">${iconSvg('lock', 'icon icon--xs')} ${escapeHtml(t('badgeSecret'))}</span>` : ''}
             </div>
             <h3 class="case-title">${escapeHtml(title)}</h3>
             <p class="case-desc case-desc-clamp">${escapeHtml(getDisplayDescription(item))}</p>
             <div class="case-meta">
-              <span>📍 ${escapeHtml(getDisplayLocation(item))}</span>
-              <span>🕒 ${escapeHtml(formatDateTime(item.eventTime))}</span>
+              <span class="inline-icon-text">${iconSvg('pin', 'icon icon--xs')} <span>${escapeHtml(getDisplayLocation(item))}</span></span>
+              <span class="inline-icon-text">${iconSvg('clock', 'icon icon--xs')} <span>${escapeHtml(item.privacyProtected ? item.eventDate : formatDateTime(item.eventTime))}</span></span>
             </div>
             <div class="case-footer">
               <span class="lead-count">${matchLabel}</span>
@@ -518,14 +587,21 @@ function renderCases(items) {
 }
 
 function renderNotifications(notifications, unreadCount) {
-  els.notifTabCount.textContent = unreadCount;
   els.notifUnreadBadge.textContent = unreadCount;
+  if (els.notifNavCount) els.notifNavCount.textContent = unreadCount;
+  if (els.notifMobileCount) els.notifMobileCount.textContent = unreadCount;
 
   if (!notifications.length) {
-    els.notificationsList.innerHTML = `<div class="empty-state">${escapeHtml(t('noNotifications'))}</div>`;
+    els.notificationsList.innerHTML = '';
+    renderStatePanel(els.notificationsStateBox, {
+      kind: 'empty',
+      icon: 'bell',
+      message: t('noNotifications'),
+    });
     return;
   }
 
+  els.notificationsStateBox.innerHTML = '';
   els.notificationsList.innerHTML = notifications
     .map((n) => `
       <div class="notif-card ${n.read ? '' : 'unread'}">
@@ -579,10 +655,6 @@ function renderNotifications(notifications, unreadCount) {
 }
 
 function renderTimelineSteps(activities, { showCaseButton = true } = {}) {
-  if (!activities.length) {
-    return `<div class="empty-state">${escapeHtml(t('noActivity'))}</div>`;
-  }
-
   return activities
     .map((entry, idx) => `
       <div class="timeline-step">
@@ -609,7 +681,17 @@ function renderTimelineSteps(activities, { showCaseButton = true } = {}) {
 }
 
 function renderActivities(activities) {
-  els.activityTabCount.textContent = activities.length;
+  if (!activities.length) {
+    els.activityList.innerHTML = '';
+    renderStatePanel(els.activityStateBox, {
+      kind: 'empty',
+      icon: 'activity',
+      message: t('noActivity'),
+    });
+    return;
+  }
+
+  els.activityStateBox.innerHTML = '';
   els.activityList.innerHTML = renderTimelineSteps(activities, { showCaseButton: true });
 
   document.querySelectorAll('.activity-open-case-btn').forEach((btn) => {
@@ -618,6 +700,10 @@ function renderActivities(activities) {
 }
 
 async function refreshAllPanels() {
+  renderStatePanel(els.casesStateBox, { kind: 'loading', icon: 'search', message: t('loadingCases') });
+  renderStatePanel(els.notificationsStateBox, { kind: 'loading', icon: 'bell', message: t('loadingNotifications') });
+  renderStatePanel(els.activityStateBox, { kind: 'loading', icon: 'activity', message: t('loadingActivity') });
+
   try {
     const [itemsRes, notifRes, actRes] = await Promise.all([
       api.fetchItems({ type: state.filter, q: state.search, lang: getLanguage() }),
@@ -634,7 +720,13 @@ async function refreshAllPanels() {
     renderNotifications(notifRes.notifications, notifRes.unreadCount);
     renderActivities(actRes.activities);
   } catch (err) {
-    els.casesGrid.innerHTML = `<p class="form-message error">${escapeHtml(err.message)}</p>`;
+    const errMsg = `${t('errorLoadTitle')} ${err.message}`;
+    els.casesGrid.innerHTML = '';
+    els.notificationsList.innerHTML = '';
+    els.activityList.innerHTML = '';
+    renderStatePanel(els.casesStateBox, { kind: 'error', icon: 'alert', message: errMsg, onRetry: refreshAllPanels });
+    renderStatePanel(els.notificationsStateBox, { kind: 'error', icon: 'alert', message: errMsg, onRetry: refreshAllPanels });
+    renderStatePanel(els.activityStateBox, { kind: 'error', icon: 'alert', message: errMsg, onRetry: refreshAllPanels });
   }
 }
 
@@ -665,7 +757,7 @@ function renderMatchesSection(matches) {
                   <div>
                     <strong>${escapeHtml(candidate.type.toUpperCase())}: ${escapeHtml(title)}</strong>
                     <div class="case-meta" style="margin-top:2px;">
-                      <span>📍 ${escapeHtml(getDisplayLocation(candidate))} &bull; 🕒 ${escapeHtml(formatDateTime(candidate.eventTime))}</span>
+                      <span class="inline-icon-text">${iconSvg('pin', 'icon icon--xs')} <span>${escapeHtml(getDisplayLocation(candidate))} &bull; ${escapeHtml(formatDateTime(candidate.eventTime))}</span></span>
                     </div>
                   </div>
                 </div>
@@ -762,7 +854,7 @@ function renderChallengeForm(item, challenge, attemptStats) {
           <div class="field">
             <div class="label-with-mic">
               <label for="verifyAns${idx}">Q${idx + 1}: ${escapeHtml(q)}</label>
-              <button type="button" class="voice-btn verify-mic-btn" data-target="verifyAns${idx}" title="${escapeHtml(t('voiceStart'))}">🎙️</button>
+              <button type="button" class="voice-btn verify-mic-btn" data-target="verifyAns${idx}" title="${escapeHtml(t('voiceStart'))}"></button>
             </div>
             <input type="text" id="verifyAns${idx}" class="verify-answer-input" placeholder="${escapeHtml(t('answerPlaceholder'))}" required />
           </div>
@@ -790,7 +882,7 @@ function renderInPersonDeskForm(pendingClaim) {
   if (!pendingClaim) return '';
   return `
     <form id="inPersonVerifyForm" class="in-person-box" data-claim-id="${escapeHtml(pendingClaim.id)}">
-      <h4 style="margin:0 0 6px; color:#fef3c7;">${escapeHtml(t('inPersonTitle'))}</h4>
+      <h4 style="margin:0 0 6px; color:var(--warning-text);">${escapeHtml(t('inPersonTitle'))}</h4>
       <p class="subtitle" style="margin:0 0 10px;">${escapeHtml(t('inPersonSubtitle'))}</p>
       <div class="field-row">
         <div class="field">
@@ -834,14 +926,14 @@ function renderContactExchangeSection(item, claims, myToken, claimTokens) {
 
   return `
     <div id="contactExchangeBox" class="contact-exchange-box" data-claim-id="${escapeHtml(verifiedClaim.id)}" data-token="${escapeHtml(activeToken)}">
-      <h4 style="margin:0 0 6px; color:#bae6fd;">${escapeHtml(t('contactExchangeTitle'))}</h4>
-      <div class="safety-tip-banner">⚠️ ${escapeHtml(t('safetyTipText'))}</div>
+      <h4 class="inline-icon-text" style="margin:0 0 6px; color:var(--heading);">${iconSvg('lock', 'icon icon--sm')} <span>${escapeHtml(t('contactExchangeTitle'))}</span></h4>
+      <div class="safety-tip-banner">${iconSvg('alert', 'icon icon--sm')} <span>${escapeHtml(t('safetyTipText'))}</span></div>
       <div class="badge-row" style="margin-bottom:10px;">
         <span class="badge ${verifiedClaim.finderConsent ? 'badge--found' : 'badge--resolved'}">
-          ${escapeHtml(t('finderConsentLabel'))}: ${verifiedClaim.finderConsent ? '✓' : '…'}
+          ${escapeHtml(t('finderConsentLabel'))}: ${verifiedClaim.finderConsent ? 'YES' : 'WAIT'}
         </span>
         <span class="badge ${verifiedClaim.ownerConsent ? 'badge--found' : 'badge--resolved'}">
-          ${escapeHtml(t('ownerConsentLabel'))}: ${verifiedClaim.ownerConsent ? '✓' : '…'}
+          ${escapeHtml(t('ownerConsentLabel'))}: ${verifiedClaim.ownerConsent ? 'YES' : 'WAIT'}
         </span>
       </div>
       ${
@@ -868,8 +960,10 @@ function renderContactExchangeSection(item, claims, myToken, claimTokens) {
 
 async function openDossier(itemId) {
   state.activeItemId = itemId;
-  els.dossierContent.innerHTML = `<p>${escapeHtml(t('loadingDossier'))}</p>`;
+  els.dossierContent.innerHTML = '';
+  renderStatePanel(els.dossierContent, { kind: 'loading', icon: 'search', message: t('loadingDossier') });
   els.dossierModal.classList.remove('hidden');
+  els.closeModalBtn?.focus();
 
   try {
     const [{ item, matches }, { claims, attemptStats }, { activities }] = await Promise.all([
@@ -903,9 +997,9 @@ async function openDossier(itemId) {
         <div>
           ${
             item.sensitiveImageDetected || item.publicImageHidden
-              ? `<div class="dossier-img case-thumb-sensitive">${escapeHtml(t('sensitiveImageHidden'))}</div>`
-              : item.imageUrl
-                ? `<img class="dossier-img" src="${escapeHtml(item.imageUrl)}" alt="Evidence photo" />`
+              ? `<div class="dossier-img case-thumb-sensitive">${iconSvg('shield', 'icon icon--md')} <span>${escapeHtml(t('sensitiveImageHidden'))}</span></div>`
+              : isSafeUploadUrl(item.imageUrl)
+                ? `<img class="dossier-img" src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(getDisplayTitle(item))}" />`
                 : `<div class="dossier-img case-thumb-empty" style="display:grid;place-items:center;">${escapeHtml(t('noPhoto'))}</div>`
           }
         </div>
@@ -915,8 +1009,8 @@ async function openDossier(itemId) {
             showVictoryOffer
               ? `<div id="victoryUnlockCard" class="victory-unlock-card">
                   <div>
-                    <strong style="display:block; color:#d1fae5;">🎉 ${escapeHtml(t('victoryBannerTitle'))}</strong>
-                    <span class="subtitle">${escapeHtml(t('victoryGameDesc'))}</span>
+                    <strong class="inline-icon-text" style="color:var(--success-text);">${iconSvg('trophy', 'icon icon--sm')} <span>${escapeHtml(t('victoryBannerTitle'))}</span></strong>
+                    <p class="subtitle">${escapeHtml(t('victoryGameDesc'))}</p>
                   </div>
                   <div class="submit-actions">
                     <button type="button" id="playVictoryGameBtn" class="btn-primary" style="width:auto;">
@@ -930,11 +1024,11 @@ async function openDossier(itemId) {
               : ''
           }
           <div class="badge-row" style="margin-bottom:8px;">
-            ${item.privacyProtected ? `<span class="badge badge--privacy">${escapeHtml(t('badgePrivacy'))}</span>` : ''}
+            ${item.privacyProtected ? `<span class="badge badge--privacy">${iconSvg('shield', 'icon icon--xs')} ${escapeHtml(t('badgePrivacy'))}</span>` : ''}
             ${item.isUrgent ? `<span class="badge badge--urgent">${escapeHtml(t('badgeUrgent'))}</span>` : ''}
             <span class="badge badge--${escapeHtml(item.type)}">${escapeHtml(t(item.type === 'lost' ? 'badgeLost' : 'badgeFound'))}</span>
             <span class="badge badge--${escapeHtml(item.status)}">${escapeHtml(item.status.toUpperCase())}</span>
-            ${item.hasPrivateDetails ? `<span class="badge badge--secret">${escapeHtml(t('badgeSecret'))}</span>` : ''}
+            ${item.hasPrivateDetails ? `<span class="badge badge--secret">${iconSvg('lock', 'icon icon--xs')} ${escapeHtml(t('badgeSecret'))}</span>` : ''}
           </div>
           <h2 id="dossierTitle" style="margin:0 0 8px;">${escapeHtml(getDisplayTitle(item))}</h2>
           <p class="case-desc" style="margin:0 0 8px;">${escapeHtml(getDisplayDescription(item))}</p>
@@ -944,10 +1038,10 @@ async function openDossier(itemId) {
               : ''
           }
           <div class="case-meta">
-            <span>📍 <strong>${escapeHtml(t('locationField'))}:</strong> ${escapeHtml(getDisplayLocation(item))}</span>
-            <span>🕒 <strong>${escapeHtml(t('timeField'))}:</strong> ${escapeHtml(item.privacyProtected ? item.eventDate : formatDateTime(item.eventTime))}</span>
-            <span>👤 <strong>${escapeHtml(t('reportedByField'))}:</strong> ${escapeHtml(item.reporterName)}</span>
-            <span>🏷️ <strong>${escapeHtml(t('categoryBrandField'))}:</strong> ${escapeHtml(item.aiProfile?.category || 'Other')} / ${escapeHtml(item.aiProfile?.brandOrModel || 'Unknown')}</span>
+            <span class="inline-icon-text">${iconSvg('pin', 'icon icon--xs')} <strong>${escapeHtml(t('locationField'))}:</strong> ${escapeHtml(getDisplayLocation(item))}</span>
+            <span class="inline-icon-text">${iconSvg('clock', 'icon icon--xs')} <strong>${escapeHtml(t('timeField'))}:</strong> ${escapeHtml(item.privacyProtected ? item.eventDate : formatDateTime(item.eventTime))}</span>
+            <span class="inline-icon-text">${iconSvg('user', 'icon icon--xs')} <strong>${escapeHtml(t('reportedByField'))}:</strong> ${escapeHtml(item.reporterName)}</span>
+            <span class="inline-icon-text">${iconSvg('tag', 'icon icon--xs')} <strong>${escapeHtml(t('categoryBrandField'))}:</strong> ${escapeHtml(item.aiProfile?.category || 'Other')} / ${escapeHtml(item.aiProfile?.brandOrModel || 'Unknown')}</span>
           </div>
           <div class="clue-chips">
             ${colors.map((c) => `<span class="chip">Color: ${escapeHtml(c)}</span>`).join('')}
@@ -956,8 +1050,9 @@ async function openDossier(itemId) {
           ${
             canMarkReturned
               ? `<form id="returnCaseForm" style="margin-top:14px; display:flex; flex-wrap:wrap; gap:8px;">
-                  <input type="text" id="returnNoteInput" style="flex:1;min-width:180px;" placeholder="${escapeHtml(t('returnNotePlaceholder'))}" />
+                  <input type="text" id="returnNoteInput" aria-label="${escapeHtml(t('returnNotePlaceholder'))}" style="flex:1;min-width:180px;" placeholder="${escapeHtml(t('returnNotePlaceholder'))}" />
                   <button type="submit" id="markReturnedBtn" class="btn-secondary">${escapeHtml(t('markAsReturned'))}</button>
+                  <div id="returnCaseError" class="form-message hidden" style="flex-basis:100%; margin:0;"></div>
                 </form>`
               : ''
           }
@@ -989,7 +1084,11 @@ async function openDossier(itemId) {
           <p class="subtitle" style="margin-bottom:10px;">
             ${escapeHtml(t('verifierSubtitle'))}
           </p>
-          <div id="verifyContainer">${renderChallengeForm(item, activeChallenge, attemptStats)}</div>
+          <div id="verifyContainer">${
+            solved
+              ? `<p class="form-message success">${escapeHtml(t('caseSolvedStamp'))}</p>`
+              : renderChallengeForm(item, activeChallenge, attemptStats)
+          }</div>
           <div id="verifyResult" class="form-message hidden"></div>
 
           ${renderInPersonDeskForm(pendingInPersonClaim)}
@@ -1019,14 +1118,19 @@ async function openDossier(itemId) {
 
       <div class="dossier-section">
         <h3 style="margin-bottom:12px;">${escapeHtml(t('caseTimelineTitle'))}</h3>
-        <div class="timeline">${renderTimelineSteps(activities, { showCaseButton: false })}</div>
+        <div class="timeline">${activities.length ? renderTimelineSteps(activities, { showCaseButton: false }) : `<p class="subtitle">${escapeHtml(t('noActivity'))}</p>`}</div>
       </div>
     `;
 
     animateScoreRings(els.dossierContent);
     bindDossierActions(item, myToken, claimTokens);
   } catch (err) {
-    els.dossierContent.innerHTML = `<p class="form-message error">${escapeHtml(err.message)}</p>`;
+    renderStatePanel(els.dossierContent, {
+      kind: 'error',
+      icon: 'alert',
+      message: `${t('errorLoadTitle')} ${err.message}`,
+      onRetry: () => openDossier(itemId),
+    });
   }
 }
 
@@ -1051,8 +1155,7 @@ function bindDossierActions(item, myToken, claimTokens = {}) {
   if (skipVictoryGameBtn) {
     skipVictoryGameBtn.addEventListener('click', () => {
       state.skippedVictoryItems.add(item.id);
-      const card = document.getElementById('victoryUnlockCard');
-      if (card) card.remove();
+      document.getElementById('victoryUnlockCard')?.remove();
     });
   }
 
@@ -1070,9 +1173,7 @@ function bindDossierActions(item, myToken, claimTokens = {}) {
         document.querySelectorAll('.jump-case-btn').forEach((btn) => {
           btn.addEventListener('click', () => openDossier(btn.dataset.id));
         });
-        if (res.notification) {
-          showToast(res.notification.message);
-        }
+        if (res.notification) showToast(res.notification.message);
         await refreshAllPanels();
       } catch (err) {
         matchesEl.innerHTML = `<p class="form-message error">${escapeHtml(err.message)}</p>`;
@@ -1097,7 +1198,12 @@ function bindDossierActions(item, myToken, claimTokens = {}) {
         await refreshAllPanels();
         await openDossier(item.id);
       } catch (err) {
-        alert(err.message);
+        const errEl = document.getElementById('returnCaseError');
+        if (errEl) {
+          errEl.textContent = err.message;
+          errEl.className = 'form-message error';
+          errEl.classList.remove('hidden');
+        }
         btn.disabled = false;
       }
     });
@@ -1113,11 +1219,11 @@ function bindDossierActions(item, myToken, claimTokens = {}) {
         unlockedArea.innerHTML = `
           <div class="contact-unlocked-grid">
             <div class="contact-party-card">
-              <strong style="display:block; color:#6ee7b7;">Finder: ${escapeHtml(data.contacts.finderName)}</strong>
+              <strong style="display:block; color:var(--success-text);">Finder: ${escapeHtml(data.contacts.finderName)}</strong>
               <span class="case-desc">${escapeHtml(data.contacts.finderContact)}</span>
             </div>
             <div class="contact-party-card">
-              <strong style="display:block; color:#6ee7b7;">Owner: ${escapeHtml(data.contacts.ownerName)}</strong>
+              <strong style="display:block; color:var(--success-text);">Owner: ${escapeHtml(data.contacts.ownerName)}</strong>
               <span class="case-desc">${escapeHtml(data.contacts.ownerContact)}</span>
             </div>
           </div>
@@ -1184,9 +1290,7 @@ function bindDossierActions(item, myToken, claimTokens = {}) {
     answerVerifyForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const challenge = state.activeChallenges[item.id];
-      const answers = [...document.querySelectorAll('.verify-answer-input')].map((el) =>
-        el.value.trim()
-      );
+      const answers = [...document.querySelectorAll('.verify-answer-input')].map((el) => el.value.trim());
       const proofFile = document.getElementById('proofFileInput')?.files?.[0] || null;
       const proofNote = document.getElementById('proofNoteInput')?.value.trim() || '';
       const btn = document.getElementById('submitAnswersBtn');
@@ -1205,19 +1309,13 @@ function bindDossierActions(item, myToken, claimTokens = {}) {
 
         const verifyResult = document.getElementById('verifyResult');
         if (verifyResult) {
-          const codeText = res.handoverCode
-            ? ` ${t('handoverCodeLabel')} ${res.handoverCode}`
-            : '';
+          const codeText = res.handoverCode ? ` ${t('handoverCodeLabel')} ${res.handoverCode}` : '';
           verifyResult.textContent = `Score: ${res.claim.score}/100 (${res.claim.verdict.toUpperCase()}) — ${res.claim.feedback}${codeText}`;
           verifyResult.className = `form-message ${res.claim.verdict === 'verified' || res.claim.verdict === 'pending_in_person' ? 'success' : 'error'}`;
           verifyResult.classList.remove('hidden');
         }
-        if (res.claim.verdict === 'verified') {
-          launchConfetti();
-        }
-        if (res.notification) {
-          showToast(res.notification.message);
-        }
+        if (res.claim.verdict === 'verified') launchConfetti();
+        if (res.notification) showToast(res.notification.message);
       } catch (err) {
         const verifyResult = document.getElementById('verifyResult');
         verifyResult.textContent = err.message;
@@ -1331,9 +1429,7 @@ async function submitReportForm() {
     } else {
       showFormMessage(t('caseFiledSuccess', { count: result.matches.length }), 'success');
     }
-    if (result.notification) {
-      showToast(result.notification.message);
-    }
+    if (result.notification) showToast(result.notification.message);
     await refreshAllPanels();
   } catch (err) {
     saveDraft();
@@ -1373,13 +1469,21 @@ function bindDragAndDrop() {
 
   box.addEventListener('drop', (e) => {
     const file = e.dataTransfer?.files?.[0];
-    if (file) {
-      previewSelectedFile(file);
-    }
+    if (file) previewSelectedFile(file);
   });
 }
 
 function bindEvents() {
+  window.addEventListener('hashchange', () => {
+    applyRoute(parseHashRoute());
+  });
+
+  els.mobileMenuBtn.addEventListener('click', () => {
+    setMobileMenu(!state.mobileMenuOpen);
+  });
+
+  els.notifBellBtn.addEventListener('click', () => navigateTo('notifications'));
+
   els.languageSwitcher.addEventListener('change', async () => {
     await loadLanguage(els.languageSwitcher.value);
     goToWizardStep(state.wizardStep);
@@ -1392,11 +1496,8 @@ function bindEvents() {
   const startFromHero = (type) => {
     setReportType(type);
     goToWizardStep(1);
-    els.reportSection.scrollIntoView({
-      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
-      block: 'start',
-    });
     saveDraft();
+    navigateTo('report');
   };
 
   els.heroLostBtn.addEventListener('click', () => startFromHero('lost'));
@@ -1425,6 +1526,10 @@ function bindEvents() {
     if (els[id]) els[id].addEventListener('input', saveDraft);
   });
 
+  if (els.privacyProtectedInput) {
+    els.privacyProtectedInput.addEventListener('change', saveDraft);
+  }
+
   els.discardDraftBtn.addEventListener('click', () => {
     clearDraft();
     els.reportForm.reset();
@@ -1434,12 +1539,6 @@ function bindEvents() {
     goToWizardStep(1);
     hideFormMessage();
   });
-
-  els.workspaceTabs.forEach((tab) => {
-    tab.addEventListener('click', () => switchView(tab.dataset.view));
-  });
-
-  els.notifBellBtn.addEventListener('click', () => switchView('notifications'));
 
   els.markAllReadBtn.addEventListener('click', async () => {
     await api.markAllNotificationsRead();
@@ -1475,7 +1574,11 @@ function bindEvents() {
   els.filterButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
       state.filter = btn.dataset.filter;
-      els.filterButtons.forEach((b) => b.classList.toggle('active', b === btn));
+      els.filterButtons.forEach((b) => {
+        const isCurrent = b === btn;
+        b.classList.toggle('active', isCurrent);
+        b.setAttribute('aria-selected', isCurrent ? 'true' : 'false');
+      });
       refreshAllPanels();
     });
   });
@@ -1492,13 +1595,19 @@ function bindEvents() {
   els.closeModalBtn.addEventListener('click', closeDossier);
   els.modalBackdrop.addEventListener('click', closeDossier);
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !els.dossierModal.classList.contains('hidden')) {
-      closeDossier();
+    if (e.key === 'Escape') {
+      if (state.mobileMenuOpen) {
+        setMobileMenu(false);
+        els.mobileMenuBtn?.focus();
+      } else if (!els.dossierModal.classList.contains('hidden')) {
+        closeDossier();
+      }
     }
   });
 }
 
 async function init() {
+  hydrateSvgIcons();
   const activeLang = await loadLanguage(getLanguage());
   els.languageSwitcher.value = activeLang;
 
@@ -1506,7 +1615,6 @@ async function init() {
   restoreDraftIfPresent();
   goToWizardStep(1);
   bindEvents();
-  initScrollReveal();
   initNightCityBackground();
   victoryGame = createVictoryGameController();
 
@@ -1517,6 +1625,10 @@ async function init() {
     els.voiceSupportNote.classList.remove('hidden');
   }
 
+  if (!window.location.hash) {
+    window.history.replaceState(null, '', '#/home');
+  }
+  applyRoute(parseHashRoute(), { scroll: false });
   await refreshAllPanels();
 }
 

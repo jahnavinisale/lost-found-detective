@@ -1,14 +1,16 @@
+import { iconSvg } from './icons.js';
+
 const HIDDEN_CLUES = [
-  { icon: '🔑', label: 'Keys', x: 12, y: 18 },
-  { icon: '📱', label: 'Phone', x: 82, y: 22 },
-  { icon: '👛', label: 'Wallet', x: 24, y: 52 },
-  { icon: '👜', label: 'Bag', x: 74, y: 56 },
-  { icon: '🪪', label: 'ID Card', x: 48, y: 34 },
-  { icon: '🔑', label: 'Keys', x: 90, y: 74 },
-  { icon: '📱', label: 'Phone', x: 10, y: 78 },
-  { icon: '👛', label: 'Wallet', x: 58, y: 76 },
-  { icon: '👜', label: 'Bag', x: 36, y: 16 },
-  { icon: '🪪', label: 'ID Card', x: 64, y: 40 },
+  { icon: 'key', x: 12, y: 18 },
+  { icon: 'phone', x: 82, y: 22 },
+  { icon: 'wallet', x: 24, y: 52 },
+  { icon: 'bag', x: 74, y: 56 },
+  { icon: 'idCard', x: 48, y: 34 },
+  { icon: 'key', x: 90, y: 74 },
+  { icon: 'phone', x: 10, y: 78 },
+  { icon: 'wallet', x: 58, y: 76 },
+  { icon: 'bag', x: 36, y: 16 },
+  { icon: 'idCard', x: 64, y: 40 },
 ];
 
 export function initNightCityBackground() {
@@ -33,15 +35,15 @@ export function initNightCityBackground() {
   const spot = {
     x: width * 0.62,
     y: height * 0.34,
-    radius: Math.min(260, Math.max(165, width * 0.24)),
+    radius: Math.min(240, Math.max(155, width * 0.22)),
   };
 
-  // Populate faint hidden clue icons revealed by the flashlight spotlight.
+  // Populate faint hidden SVG clue icons revealed by the flashlight spotlight.
   iconsLayer.innerHTML = '';
   const iconNodes = HIDDEN_CLUES.map((clue) => {
     const el = document.createElement('span');
     el.className = 'bg-hidden-icon';
-    el.textContent = clue.icon;
+    el.innerHTML = iconSvg(clue.icon, 'bg-clue-svg');
     el.style.left = `${clue.x}%`;
     el.style.top = `${clue.y}%`;
     el.dataset.px = String(clue.x / 100);
@@ -59,9 +61,9 @@ export function initNightCityBackground() {
       const ix = Number(el.dataset.px) * width;
       const iy = Number(el.dataset.py) * height;
       const dist = Math.hypot(ix - spot.x, iy - spot.y);
-      const proximity = Math.max(0, 1 - dist / (spot.radius * 1.15));
-      const opacity = 0.04 + proximity * 0.56;
-      const scale = 0.94 + proximity * 0.22;
+      const proximity = Math.max(0, 1 - dist / (spot.radius * 1.12));
+      const opacity = 0.02 + proximity * 0.22;
+      const scale = 0.96 + proximity * 0.14;
       el.style.opacity = opacity.toFixed(3);
       el.style.transform = `translate(-50%, -50%) scale(${scale.toFixed(3)})`;
     }
@@ -69,19 +71,19 @@ export function initNightCityBackground() {
 
   function createParticles() {
     const isMobile = width < 640;
-    const count = isMobile ? 28 : 54;
+    const count = isMobile ? 22 : 38;
     const palette = [
-      'rgba(251, 191, 36, 0.9)',
-      'rgba(167, 139, 250, 0.85)',
-      'rgba(125, 211, 252, 0.85)',
+      'rgba(37, 99, 235, 0.18)',
+      'rgba(96, 165, 250, 0.22)',
+      'rgba(147, 197, 253, 0.26)',
     ];
 
     particles = Array.from({ length: count }, (_, idx) => ({
       x: Math.random() * width,
       y: Math.random() * height * 0.88,
-      vx: (Math.random() - 0.5) * (isMobile ? 0.28 : 0.38),
-      vy: (Math.random() - 0.5) * (isMobile ? 0.28 : 0.38),
-      r: 1.4 + Math.random() * 1.8,
+      vx: (Math.random() - 0.5) * (isMobile ? 0.2 : 0.26),
+      vy: (Math.random() - 0.5) * (isMobile ? 0.2 : 0.26),
+      r: 1.2 + Math.random() * 1.4,
       color: palette[idx % palette.length],
     }));
   }
@@ -89,7 +91,7 @@ export function initNightCityBackground() {
   function resizeCanvas() {
     width = window.innerWidth;
     height = window.innerHeight;
-    spot.radius = Math.min(270, Math.max(165, width * 0.24));
+    spot.radius = Math.min(240, Math.max(155, width * 0.22));
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.floor(width * dpr);
     canvas.height = Math.floor(height * dpr);
@@ -104,7 +106,7 @@ export function initNightCityBackground() {
 
   function drawFrame(advance) {
     ctx.clearRect(0, 0, width, height);
-    const maxDist = width < 640 ? 115 : 145;
+    const maxDist = width < 640 ? 110 : 140;
 
     for (let i = 0; i < particles.length; i += 1) {
       const p = particles[i];
@@ -115,13 +117,12 @@ export function initNightCityBackground() {
         if (p.y < 0 || p.y > height * 0.88) p.vy *= -1;
       }
 
-      // Subtle boost if particle is near the detective flashlight
       const spotDist = Math.hypot(p.x - spot.x, p.y - spot.y);
       const inLight = spotDist < spot.radius;
 
       ctx.beginPath();
-      ctx.arc(p.x, p.y, inLight ? p.r + 0.8 : p.r, 0, Math.PI * 2);
-      ctx.fillStyle = inLight ? 'rgba(253, 224, 71, 0.95)' : p.color;
+      ctx.arc(p.x, p.y, inLight ? p.r + 0.5 : p.r, 0, Math.PI * 2);
+      ctx.fillStyle = inLight ? 'rgba(37, 99, 235, 0.36)' : p.color;
       ctx.fill();
 
       for (let j = i + 1; j < particles.length; j += 1) {
@@ -130,14 +131,14 @@ export function initNightCityBackground() {
         const dy = p.y - q.y;
         const dist = Math.hypot(dx, dy);
         if (dist < maxDist) {
-          const alpha = (1 - dist / maxDist) * (inLight ? 0.55 : 0.28);
+          const alpha = (1 - dist / maxDist) * (inLight ? 0.18 : 0.09);
           ctx.beginPath();
           ctx.moveTo(p.x, p.y);
           ctx.lineTo(q.x, q.y);
           ctx.strokeStyle = inLight
-            ? `rgba(251, 191, 36, ${alpha.toFixed(3)})`
-            : `rgba(167, 139, 250, ${alpha.toFixed(3)})`;
-          ctx.lineWidth = inLight ? 1.15 : 0.85;
+            ? `rgba(37, 99, 235, ${alpha.toFixed(3)})`
+            : `rgba(96, 165, 250, ${alpha.toFixed(3)})`;
+          ctx.lineWidth = inLight ? 1 : 0.75;
           ctx.stroke();
         }
       }
@@ -179,33 +180,15 @@ export function initNightCityBackground() {
     updateSpotlightVisuals();
   }
 
-  window.addEventListener(
-    'pointermove',
-    (e) => onPointerMove(e.clientX, e.clientY),
-    { passive: true }
-  );
-
-  window.addEventListener(
-    'touchmove',
-    (e) => {
-      const touch = e.touches?.[0];
-      if (touch) {
-        onPointerMove(touch.clientX, touch.clientY);
-      }
-    },
-    { passive: true }
-  );
-
-  window.addEventListener(
-    'touchstart',
-    (e) => {
-      const touch = e.touches?.[0];
-      if (touch) {
-        onPointerMove(touch.clientX, touch.clientY);
-      }
-    },
-    { passive: true }
-  );
+  window.addEventListener('pointermove', (e) => onPointerMove(e.clientX, e.clientY), { passive: true });
+  window.addEventListener('touchmove', (e) => {
+    const touch = e.touches?.[0];
+    if (touch) onPointerMove(touch.clientX, touch.clientY);
+  }, { passive: true });
+  window.addEventListener('touchstart', (e) => {
+    const touch = e.touches?.[0];
+    if (touch) onPointerMove(touch.clientX, touch.clientY);
+  }, { passive: true });
 
   function updateParallax() {
     scrollRaf = null;
@@ -215,32 +198,19 @@ export function initNightCityBackground() {
       return;
     }
     const y = window.scrollY || 0;
-    const backOffset = Math.min(24, y * 0.035);
-    const frontOffset = Math.min(40, y * 0.065);
-    if (skylineBack) {
-      skylineBack.style.transform = `translate3d(0, ${backOffset.toFixed(1)}px, 0)`;
-    }
-    if (skylineFront) {
-      skylineFront.style.transform = `translate3d(0, ${frontOffset.toFixed(1)}px, 0)`;
-    }
+    const backOffset = Math.min(20, y * 0.03);
+    const frontOffset = Math.min(34, y * 0.055);
+    if (skylineBack) skylineBack.style.transform = `translate3d(0, ${backOffset.toFixed(1)}px, 0)`;
+    if (skylineFront) skylineFront.style.transform = `translate3d(0, ${frontOffset.toFixed(1)}px, 0)`;
   }
 
-  window.addEventListener(
-    'scroll',
-    () => {
-      if (scrollRaf === null) {
-        scrollRaf = requestAnimationFrame(updateParallax);
-      }
-    },
-    { passive: true }
-  );
+  window.addEventListener('scroll', () => {
+    if (scrollRaf === null) scrollRaf = requestAnimationFrame(updateParallax);
+  }, { passive: true });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      stopAnimation();
-    } else {
-      startAnimation();
-    }
+    if (document.hidden) stopAnimation();
+    else startAnimation();
   });
 
   reducedMotionQuery.addEventListener('change', (e) => {

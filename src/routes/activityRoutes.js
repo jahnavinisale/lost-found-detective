@@ -1,5 +1,6 @@
 const express = require('express');
 const storageService = require('../services/storageService');
+const { isValidEntityId } = require('../middleware/securityMiddleware');
 
 const router = express.Router();
 
@@ -15,6 +16,9 @@ router.get('/notifications', async (_req, res, next) => {
 
 router.patch('/notifications/:id/read', async (req, res, next) => {
   try {
+    if (!isValidEntityId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid notification ID format.' });
+    }
     const updated = await storageService.markNotificationRead(req.params.id);
     if (!updated) {
       return res.status(404).json({ error: 'Notification not found.' });

@@ -14,7 +14,12 @@ const SAMPLE_PNG = Buffer.from(
 );
 
 function cleanWorkspaceArtifacts() {
-  fs.rmSync(config.dataDir, { recursive: true, force: true });
+  fs.mkdirSync(config.dataDir, { recursive: true });
+  fs.writeFileSync(
+    config.dataFile,
+    JSON.stringify({ items: [], claims: [], notifications: [], activityLog: [] }, null, 2),
+    'utf8'
+  );
   fs.rmSync(config.uploadsDir, { recursive: true, force: true });
 }
 
@@ -35,12 +40,13 @@ test('translation JSON files exist for all 5 languages with identical keys', () 
   }
 });
 
-test('CSS, HTML, and nightCityBg include 4-layer night city, victory game, reduced-motion, visibility pause, and accessibility', () => {
+test('CSS, HTML, icons, and nightCityBg include multi-page routing, 4-layer night city, victory game, reduced-motion, and accessibility', () => {
   const css = fs.readFileSync(path.join(ROOT, 'public', 'css', 'styles.css'), 'utf8');
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
   const bgJs = fs.readFileSync(path.join(ROOT, 'public', 'js', 'nightCityBg.js'), 'utf8');
   const gameJs = fs.readFileSync(path.join(ROOT, 'public', 'js', 'victoryGame.js'), 'utf8');
   const appJs = fs.readFileSync(path.join(ROOT, 'public', 'js', 'app.js'), 'utf8');
+  const iconsJs = fs.readFileSync(path.join(ROOT, 'public', 'js', 'icons.js'), 'utf8');
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
   assert.match(css, /@media \(min-width: 640px\)/);
   assert.match(css, /@media \(min-width: 980px\)/);
@@ -58,7 +64,26 @@ test('CSS, HTML, and nightCityBg include 4-layer night city, victory game, reduc
   assert.match(css, /\.solved-stamp/);
   assert.match(css, /\.confetti-piece/);
   assert.match(css, /\.victory-unlock-card/);
+  assert.match(css, /\.site-footer/);
+  assert.match(css, /\.mobile-nav-drawer/);
+  assert.match(css, /\.state-panel/);
+  assert.match(css, /\.safety-grid/);
+  assert.match(css, /#F8FAFC/i);
+  assert.match(css, /#FFFFFF/i);
+  assert.match(css, /#2563EB/i);
+  assert.match(css, /#0F172A/i);
+  assert.match(css, /#475569/i);
+  assert.match(css, /#16A34A/i);
+  assert.match(css, /#F59E0B/i);
+  assert.match(html, /class="skip-link"/);
+  assert.match(html, /id="mainContent"/);
+  assert.match(html, /aria-pressed="true"/);
+  assert.match(html, /aria-selected="true"/);
   assert.match(html, /id="nightCityBg"/);
+  assert.match(html, /rel="icon"[^>]*href="\/favicon\.svg"/);
+  assert.ok(fs.existsSync(path.join(ROOT, 'public', 'favicon.svg')));
+  assert.match(html, /data-icon="brandLogo"/);
+  assert.match(iconsJs, /export function brandLogoSvg/);
   assert.match(html, /id="clueConstellationCanvas"/);
   assert.match(html, /id="victoryGameModal"/);
   assert.match(html, /id="victoryGameCanvas"/);
@@ -66,6 +91,12 @@ test('CSS, HTML, and nightCityBg include 4-layer night city, victory game, reduc
   assert.match(html, /class="how-section /);
   assert.match(html, /id="wizardProgressFill"/);
   assert.match(html, /id="confettiLayer"/);
+  assert.match(html, /id="mobileMenuBtn"/);
+  assert.match(html, /id="mobileNavDrawer"/);
+  assert.match(html, /class="site-footer"/);
+  for (const page of ['home', 'report', 'cases', 'notifications', 'activity', 'safety']) {
+    assert.ok(html.includes(`data-page="${page}"`), `Missing page section for ${page}`);
+  }
   assert.match(bgJs, /visibilitychange/);
   assert.match(bgJs, /prefers-reduced-motion: reduce/);
   assert.match(gameJs, /ArrowLeft/);
@@ -73,6 +104,20 @@ test('CSS, HTML, and nightCityBg include 4-layer night city, victory game, reduc
   assert.match(gameJs, /pointermove/);
   assert.match(gameJs, /prefers-reduced-motion: reduce/);
   assert.match(appJs, /hasRedeemedHandover/);
+  assert.match(appJs, /hashchange/);
+  assert.match(appJs, /hydrateSvgIcons/);
+  assert.match(iconsJs, /export function iconSvg/);
+  assert.match(iconsJs, /export function hydrateSvgIcons/);
+
+  const publicFilesToCheck = [
+    path.join(ROOT, 'public', 'index.html'),
+    ...fs.readdirSync(path.join(ROOT, 'public', 'js')).map((f) => path.join(ROOT, 'public', 'js', f)),
+    ...fs.readdirSync(path.join(ROOT, 'public', 'i18n')).map((f) => path.join(ROOT, 'public', 'i18n', f)),
+  ];
+  for (const filePath of publicFilesToCheck) {
+    const content = fs.readFileSync(filePath, 'utf8');
+    assert.equal(content.includes('GEMINI_API_KEY'), false, `Developer wording leaked in ${filePath}`);
+  }
 });
 
 test('urgencyService flags ID cards, medicines, and keys across languages', () => {
@@ -813,6 +858,140 @@ test('secure contact exchange enforces secret tokens, verification, in-person de
     ).then((r) => r.json());
     assert.equal(hvContact.unlocked, true);
     assert.equal(hvContact.contacts.finderContact, 'hv-finder@example.com');
+  } finally {
+    geminiService.isConfigured = originalIsConfigured;
+    server.close();
+    cleanWorkspaceArtifacts();
+  }
+});
+
+test('security headers, upload validation, private /uploads guard, closed-case claim lock, and rate limiting', async () => {
+  cleanWorkspaceArtifacts();
+
+  const originalIsConfigured = geminiService.isConfigured;
+  geminiService.isConfigured = () => false;
+
+  const appModule = require('../server');
+  const tightApp = appModule.createApp({ apiRateLimitMax: 40, writeRateLimitMax: 12 });
+  const server = tightApp.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+
+  try {
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    // 1. Security headers check & no x-powered-by
+    const healthRes = await fetch(`${base}/api/health`);
+    assert.equal(healthRes.status, 200);
+    assert.equal(healthRes.headers.get('x-powered-by'), null);
+    assert.equal(healthRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(healthRes.headers.get('x-frame-options'), 'DENY');
+    assert.ok(healthRes.headers.get('content-security-policy').includes("default-src 'self'"));
+
+    // 2. Input validation & ID validation
+    const badIdRes = await fetch(`${base}/api/items/bad$id`);
+    assert.equal(badIdRes.status, 400);
+
+    const invalidDateFd = new FormData();
+    invalidDateFd.append('type', 'lost');
+    invalidDateFd.append('description', 'Lost umbrella');
+    invalidDateFd.append('location', 'Library');
+    invalidDateFd.append('eventTime', 'not-a-real-date');
+    const invalidDateRes = await fetch(`${base}/api/items`, { method: 'POST', body: invalidDateFd });
+    assert.equal(invalidDateRes.status, 400);
+
+    // 3. Disguised image (bad magic bytes) and unsupported MIME rejected without orphan files
+    const spoofedFd = new FormData();
+    spoofedFd.append('type', 'found');
+    spoofedFd.append('description', 'Found notebook');
+    spoofedFd.append('location', 'Hall A');
+    spoofedFd.append('eventTime', '2026-12-10T10:00');
+    spoofedFd.append('image', new Blob(['<svg onload=alert(1)></svg>'], { type: 'image/png' }), 'xss.svg');
+    const spoofedRes = await fetch(`${base}/api/items`, { method: 'POST', body: spoofedFd });
+    assert.equal(spoofedRes.status, 400);
+
+    const svgMimeFd = new FormData();
+    svgMimeFd.append('type', 'found');
+    svgMimeFd.append('description', 'Found notebook');
+    svgMimeFd.append('location', 'Hall A');
+    svgMimeFd.append('eventTime', '2026-12-10T10:00');
+    svgMimeFd.append('image', new Blob(['<svg></svg>'], { type: 'image/svg+xml' }), 'icon.svg');
+    const svgMimeRes = await fetch(`${base}/api/items`, { method: 'POST', body: svgMimeFd });
+    assert.equal(svgMimeRes.status, 400);
+
+    // Verify no orphan files written
+    const uploadFilesAfterRejects = fs.existsSync(config.uploadsDir) ? fs.readdirSync(config.uploadsDir) : [];
+    assert.equal(uploadFilesAfterRejects.length, 0);
+
+    // 4. Privacy-protected image and proof-* files blocked via /uploads HTTP requests
+    const hvFd = new FormData();
+    hvFd.append('type', 'found');
+    hvFd.append('description', 'Found iPhone 15 Pro');
+    hvFd.append('location', 'Cafeteria Table 4');
+    hvFd.append('eventTime', '2026-12-10T11:00');
+    hvFd.append('privateDetails', 'Blue silicone case with crack on bottom left');
+    hvFd.append('image', new Blob([SAMPLE_PNG], { type: 'image/png' }), 'phone.png');
+    const hvRes = await fetch(`${base}/api/items`, { method: 'POST', body: hvFd });
+    assert.equal(hvRes.status, 201);
+    const hvJson = await hvRes.json();
+    assert.equal(hvJson.item.imageUrl, null);
+
+    const uploadedOnDisk = fs.readdirSync(config.uploadsDir).filter((f) => f.startsWith('item-'));
+    assert.equal(uploadedOnDisk.length, 1);
+    const directProtectedFetch = await fetch(`${base}/uploads/${uploadedOnDisk[0]}`);
+    assert.equal(directProtectedFetch.status, 403);
+
+    // Proof upload works for verification and is blocked from direct /uploads download
+    const startClaim = await fetch(`${base}/api/items/${hvJson.item.id}/claims/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ claimantName: 'Owner Sam' }),
+    }).then((r) => r.json());
+
+    const ansFd = new FormData();
+    ansFd.append('answers', JSON.stringify(['Blue silicone case', 'Crack bottom left', 'iPhone 15 Pro']));
+    ansFd.append('proofFile', new Blob([SAMPLE_PNG], { type: 'image/png' }), 'receipt.png');
+    const ansRes = await fetch(`${base}/api/items/${hvJson.item.id}/claims/${startClaim.claim.id}/answer`, {
+      method: 'POST',
+      body: ansFd,
+    });
+    assert.equal(ansRes.status, 200);
+
+    const proofOnDisk = fs.readdirSync(config.uploadsDir).filter((f) => f.startsWith('proof-'));
+    assert.equal(proofOnDisk.length, 1);
+    const directProofFetch = await fetch(`${base}/uploads/${proofOnDisk[0]}`);
+    assert.equal(directProofFetch.status, 403);
+
+    // 5. Mark item returned -> further claim attempts blocked with 409
+    const retRes = await fetch(`${base}/api/items/${hvJson.item.id}/return`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reporterToken: hvJson.reporterToken, returnNote: 'Returned safely' }),
+    });
+    assert.equal(retRes.status, 200);
+
+    const closedClaimRes = await fetch(`${base}/api/items/${hvJson.item.id}/claims/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ claimantName: 'Late Claimant' }),
+    });
+    assert.equal(closedClaimRes.status, 409);
+
+    // 6. Rate limiting triggers 429 on burst POSTs
+    let hit429 = false;
+    for (let i = 0; i < 15; i += 1) {
+      const burst = await fetch(`${base}/api/items`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'invalid' }),
+      });
+      if (burst.status === 429) {
+        hit429 = true;
+        assert.ok(burst.headers.get('retry-after'));
+        break;
+      }
+    }
+    assert.equal(hit429, true, 'Write rate limiter must return HTTP 429 on bursts');
   } finally {
     geminiService.isConfigured = originalIsConfigured;
     server.close();

@@ -1,4 +1,5 @@
 import { getSpeechLocale, t } from './i18n.js';
+import { iconSvg } from './icons.js';
 
 const SpeechRecognitionCtor =
   typeof window !== 'undefined'
@@ -15,15 +16,20 @@ export function isVoiceSupported() {
 export function attachVoiceButton(buttonEl, targetInputEl, onStatusChange) {
   if (!buttonEl || !targetInputEl) return;
 
+  buttonEl.innerHTML = iconSvg('mic', 'icon icon--sm');
+
   if (!isVoiceSupported()) {
     buttonEl.disabled = true;
     buttonEl.classList.add('voice-btn--unsupported');
     buttonEl.title = t('voiceUnsupported');
+    buttonEl.setAttribute('aria-label', t('voiceUnsupported'));
     if (onStatusChange) {
       onStatusChange(t('voiceUnsupported'), false);
     }
     return;
   }
+
+  buttonEl.setAttribute('aria-label', buttonEl.title || t('voiceStart'));
 
   buttonEl.addEventListener('click', () => {
     if (activeRecognition && activeBtn === buttonEl) {
@@ -42,8 +48,9 @@ export function attachVoiceButton(buttonEl, targetInputEl, onStatusChange) {
     activeRecognition = recognition;
     activeBtn = buttonEl;
     buttonEl.classList.add('listening');
-    buttonEl.textContent = '⏹';
+    buttonEl.innerHTML = iconSvg('stop', 'icon icon--sm');
     buttonEl.title = t('voiceListening');
+    buttonEl.setAttribute('aria-label', t('voiceListening'));
 
     recognition.onresult = (event) => {
       const transcript = event.results?.[0]?.[0]?.transcript || '';
@@ -54,19 +61,15 @@ export function attachVoiceButton(buttonEl, targetInputEl, onStatusChange) {
       }
     };
 
-    recognition.onerror = () => {
-      cleanup();
-    };
-
-    recognition.onend = () => {
-      cleanup();
-    };
+    recognition.onerror = () => cleanup();
+    recognition.onend = () => cleanup();
 
     function cleanup() {
       if (activeBtn === buttonEl) {
         buttonEl.classList.remove('listening');
-        buttonEl.textContent = '🎙️';
+        buttonEl.innerHTML = iconSvg('mic', 'icon icon--sm');
         buttonEl.title = t('voiceStart');
+        buttonEl.setAttribute('aria-label', t('voiceStart'));
         activeRecognition = null;
         activeBtn = null;
       }

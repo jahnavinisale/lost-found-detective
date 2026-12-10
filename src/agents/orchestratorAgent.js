@@ -348,6 +348,11 @@ async function completeInPersonVerification(rawItem, rawClaim, { deskType, offic
 }
 
 async function redeemHandoverCode(rawItem, code) {
+  if (rawItem.status === 'returned') {
+    const err = new Error('This case is already marked as returned and closed.');
+    err.status = 409;
+    throw err;
+  }
   const normalizedCode = String(code || '').trim().toUpperCase();
   const claims = await storageService.getRawClaimsByItemId(rawItem.id);
   const matchingClaim = claims.find(

@@ -1,12 +1,6 @@
 import { t } from './i18n.js';
 
-const ITEMS = [
-  { icon: '🔑', label: 'Keys' },
-  { icon: '👛', label: 'Wallet' },
-  { icon: '📱', label: 'Phone' },
-  { icon: '👜', label: 'Bag' },
-];
-
+const ITEM_TYPES = ['key', 'wallet', 'phone', 'bag'];
 const GAME_DURATION_SECONDS = 30;
 
 export function createVictoryGameController() {
@@ -41,15 +35,12 @@ export function createVictoryGameController() {
 
   const bag = {
     x: 240,
-    width: 78,
+    width: 82,
     height: 36,
     speed: 6.5,
   };
 
-  const keys = {
-    left: false,
-    right: false,
-  };
+  const keys = { left: false, right: false };
 
   function resizeCanvas() {
     const rect = canvas.parentElement.getBoundingClientRect();
@@ -65,13 +56,13 @@ export function createVictoryGameController() {
   }
 
   function spawnItem() {
-    const template = ITEMS[Math.floor(Math.random() * ITEMS.length)];
+    const kind = ITEM_TYPES[Math.floor(Math.random() * ITEM_TYPES.length)];
     const reduced = reducedMotionQuery.matches;
     falling.push({
       x: 28 + Math.random() * (width - 56),
       y: -18,
-      vy: reduced ? 32 : 2.1 + Math.random() * 1.6,
-      icon: template.icon,
+      vy: reduced ? 30 : 2.0 + Math.random() * 1.5,
+      kind,
       r: 18,
     });
   }
@@ -88,42 +79,91 @@ export function createVictoryGameController() {
     bag.x = Math.max(bag.width / 2, Math.min(width - bag.width / 2, relX));
   }
 
+  function drawVectorItem(kind, x, y) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#0F172A';
+    ctx.fillStyle = 'rgba(37, 99, 235, 0.14)';
+    ctx.lineWidth = 1.8;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (kind === 'key') {
+      ctx.beginPath();
+      ctx.arc(-5, 3, 4.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-1, 0);
+      ctx.lineTo(8, -8);
+      ctx.moveTo(4, -4);
+      ctx.lineTo(7, -1);
+      ctx.stroke();
+    } else if (kind === 'wallet') {
+      ctx.beginPath();
+      ctx.roundRect(-9, -6, 18, 12, 2.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(3, 0);
+      ctx.lineTo(9, 0);
+      ctx.stroke();
+    } else if (kind === 'phone') {
+      ctx.beginPath();
+      ctx.roundRect(-6, -10, 12, 20, 2.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-2, 6);
+      ctx.lineTo(2, 6);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.roundRect(-9, -4, 18, 13, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, -4, 5, Math.PI, 0);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function drawScene() {
     ctx.clearRect(0, 0, width, height);
-
-    // Subtle starry playfield backdrop
-    ctx.fillStyle = 'rgba(5, 11, 24, 0.72)';
+    ctx.fillStyle = '#F1F5F9';
     ctx.fillRect(0, 0, width, height);
 
-    // Falling lost items
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
     for (const item of falling) {
       ctx.beginPath();
       ctx.arc(item.x, item.y, item.r, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
+      ctx.fillStyle = '#FFFFFF';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.45)';
+      ctx.strokeStyle = '#BFDBFE';
       ctx.lineWidth = 1.2;
       ctx.stroke();
-
-      ctx.font = '22px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
-      ctx.fillText(item.icon, item.x, item.y + 1);
+      drawVectorItem(item.kind, item.x, item.y);
     }
 
-    // Detective's bag catcher
+    // Detective's satchel catcher
     const bagY = height - 42;
     const left = bag.x - bag.width / 2;
-    ctx.fillStyle = 'rgba(245, 158, 11, 0.25)';
-    ctx.strokeStyle = '#fbbf24';
+    ctx.fillStyle = '#DBEAFE';
+    ctx.strokeStyle = '#2563EB';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(left, bagY, bag.width, bag.height, 10);
+    ctx.roundRect(left, bagY, bag.width, bag.height, 9);
     ctx.fill();
     ctx.stroke();
 
-    ctx.font = '22px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
-    ctx.fillText('💼', bag.x, bagY + bag.height / 2 + 1);
+    // Satchel flap & clasp detail
+    ctx.beginPath();
+    ctx.moveTo(left + 12, bagY + 12);
+    ctx.lineTo(left + bag.width - 12, bagY + 12);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(bag.x, bagY + 14, 3, 0, Math.PI * 2);
+    ctx.fillStyle = '#F59E0B';
+    ctx.fill();
   }
 
   function stepPhysics(isDiscreteStep = false) {
@@ -232,6 +272,7 @@ export function createVictoryGameController() {
   function open() {
     modal.classList.remove('hidden');
     startGame();
+    if (closeBtn) closeBtn.focus();
   }
 
   function close() {
@@ -243,31 +284,23 @@ export function createVictoryGameController() {
     if (running) moveBagToClientX(e.clientX);
   });
 
-  canvas.addEventListener(
-    'touchstart',
-    (e) => {
-      if (!running) return;
-      const touch = e.touches?.[0];
-      if (touch) {
-        e.preventDefault();
-        moveBagToClientX(touch.clientX);
-      }
-    },
-    { passive: false }
-  );
+  canvas.addEventListener('touchstart', (e) => {
+    if (!running) return;
+    const touch = e.touches?.[0];
+    if (touch) {
+      e.preventDefault();
+      moveBagToClientX(touch.clientX);
+    }
+  }, { passive: false });
 
-  canvas.addEventListener(
-    'touchmove',
-    (e) => {
-      if (!running) return;
-      const touch = e.touches?.[0];
-      if (touch) {
-        e.preventDefault();
-        moveBagToClientX(touch.clientX);
-      }
-    },
-    { passive: false }
-  );
+  canvas.addEventListener('touchmove', (e) => {
+    if (!running) return;
+    const touch = e.touches?.[0];
+    if (touch) {
+      e.preventDefault();
+      moveBagToClientX(touch.clientX);
+    }
+  }, { passive: false });
 
   window.addEventListener('keydown', (e) => {
     if (modal.classList.contains('hidden')) return;

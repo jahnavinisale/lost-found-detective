@@ -3,7 +3,8 @@ const express = require('express');
 const storageService = require('../services/storageService');
 const translationService = require('../services/translationService');
 const privacyService = require('../services/privacyService');
-const { uploadSingleImage } = require('../services/uploadService');
+const { uploadSingleImage, cleanupUploadedFile } = require('../services/uploadService');
+const { isValidEntityId, stripControlChars, validateTextField } = require('../middleware/securityMiddleware');
 const intakeAgent = require('../agents/intakeAgent');
 const orchestratorAgent = require('../agents/orchestratorAgent');
 
@@ -36,7 +37,7 @@ router.get('/', async (req, res, next) => {
       items = items.filter((item) => item.status === 'resolved' || item.status === 'returned');
     }
     if (q && String(q).trim()) {
-      const term = String(q).trim().toLowerCase();
+      const term = stripControlChars(q).slice(0, 200).toLowerCase();
       items = items.filter((item) => {
         // Privacy-protected items must only be searchable by public fields
         // (category, broad area, date) to prevent keyword search leaks.
@@ -76,6 +77,9 @@ router.get('/', async (req, res, next) => {
 
 router.get('/:id', async (req, res, next) => {
   try {
+    if (!isValidEntityId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid item ID format.' });
+    }
     const rawItem = await storageService.getRawItemById(req.params.id);
     if (!rawItem) {
       return res.status(404).json({ error: 'Item not found.' });
@@ -101,27 +105,53 @@ router.get('/:id', async (req, res, next) => {
 
 router.post('/', uploadSingleImage, async (req, res, next) => {
   try {
-    const type = String(req.body.type || '').trim().toLowerCase();
-    const description = String(req.body.description || '').trim();
-    const location = String(req.body.location || '').trim();
-    const eventTime = String(req.body.eventTime || '').trim();
-    const reporterName = privacyService.redactIdNumbers(
-      String(req.body.reporterName || 'Anonymous').trim() || 'Anonymous'
-    );
-    const contactDetails = String(req.body.contactDetails || '').trim();
-    const rawPrivateDetails = privacyService.redactIdNumbers(String(req.body.privateDetails || '').trim());
+    const type = stripControlChars(req.body.type || '').toLowerCase();
+    if (type !== 'lost' && type !== 'found') {
+      await cleanupUploadedFile(req.file);
+      return res.status(400).json({ error: 'Item type must be "lost" or "found".' });
+    }
+
+    const description = validateTextField(req.body.description, {
+      label: 'Description',
+      required: true,
+      minLength: 2,
+      maxLength: 2000,
+    });
+    const location = validateTextField(req.body.location, {
+      label: 'Location',
+      required: true,
+      minLength: 2,
+      maxLength: 300,
+    });
+    const eventTime = validateTextField(req.body.eventTime, {
+      label: 'Date & time',
+      required: true,
+      maxLength: 64,
+    });
+    if (Number.isNaN(Date.parse(eventTime))) {
+      await cleanupUploadedFile(req.file);
+      return res.status(400).json({ error: 'Please provide a valid date and time.' });
+    }
+
+    const rawReporter = validateTextField(req.body.reporterName || 'Anonymous', {
+      label: 'Reporter name',
+      maxLength: 100,
+    }) || 'Anonymous';
+    const reporterName = privacyService.redactIdNumbers(rawReporter);
+    const contactDetails = validateTextField(req.body.contactDetails || '', {
+      label: 'Contact details',
+      maxLength: 200,
+    });
+    const rawPrivateInput = validateTextField(req.body.privateDetails || '', {
+      label: 'Private details',
+      maxLength: 1500,
+    });
+    const rawPrivateDetails = privacyService.redactIdNumbers(rawPrivateInput);
     const sourceLanguage = translationService.normalizeLang(req.body.sourceLanguage);
     const privacyProtectedManual =
       req.body.privacyProtected === 'true' ||
       req.body.privacyProtected === 'on' ||
       req.body.isHighValue === 'true';
-
-    if (type !== 'lost' && type !== 'found') {
-      return res.status(400).json({ error: 'Item type must be "lost" or "found".' });
-    }
-    if (!description || !location || !eventTime) {
-      return res.status(400).json({ error: 'Description, location, and time are required.' });
-    }
 
     const imageUrl = req.file ? `/uploads/${req.file.filename}` : null;
     const imageDiskPath = req.file ? req.file.path : null;
@@ -184,12 +214,16 @@ router.post('/', uploadSingleImage, async (req, res, next) => {
       accessToken: reporterToken,
     });
   } catch (err) {
+    await cleanupUploadedFile(req.file);
     next(err);
   }
 });
 
 router.post('/:id/investigate', async (req, res, next) => {
   try {
+    if (!isValidEntityId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid item ID format.' });
+    }
     const rawItem = await storageService.getRawItemById(req.params.id);
     if (!rawItem) {
       return res.status(404).json({ error: 'Item not found.' });
@@ -220,12 +254,19 @@ router.post('/:id/investigate', async (req, res, next) => {
 
 router.post('/:id/return', async (req, res, next) => {
   try {
+    if (!isValidEntityId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid item ID format.' });
+    }
     const rawItem = await storageService.getRawItemById(req.params.id);
     if (!rawItem) {
       return res.status(404).json({ error: 'Item not found.' });
     }
 
-    const providedToken = String(req.body?.reporterToken || '');
+    const returnNote = validateTextField(req.body?.returnNote || '', {
+      label: 'Return note',
+      maxLength: 500,
+    });
+    const providedToken = stripControlChars(req.body?.reporterToken || '');
     const claims = await storageService.getRawClaimsByItemId(rawItem.id);
     const hasVerifiedClaim = claims.some((c) => c.verdict === 'verified');
 
@@ -236,7 +277,7 @@ router.post('/:id/return', async (req, res, next) => {
     }
 
     const result = await orchestratorAgent.markAsReturned(rawItem, {
-      returnNote: req.body?.returnNote || '',
+      returnNote,
     });
     res.json(result);
   } catch (err) {
@@ -246,6 +287,9 @@ router.post('/:id/return', async (req, res, next) => {
 
 router.patch('/:id/status', async (req, res, next) => {
   try {
+    if (!isValidEntityId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid item ID format.' });
+    }
     const rawItem = await storageService.getRawItemById(req.params.id);
     if (!rawItem) {
       return res.status(404).json({ error: 'Item not found.' });

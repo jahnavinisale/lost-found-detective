@@ -43,7 +43,11 @@ function parseJsonResponse(text) {
   return JSON.parse(cleaned);
 }
 
-async function generateJson({ systemPrompt, userPrompt, imagePath = null }) {
+/**
+ * Sends a structured JSON generation request to Gemini.
+ * Accepts either a single `imagePath` or an array of `{ label, path }` via `images`.
+ */
+async function generateJson({ systemPrompt, userPrompt, imagePath = null, images = [] }) {
   if (!isConfigured()) {
     const err = new Error('GEMINI_API_KEY is not configured in .env');
     err.code = 'GEMINI_NOT_CONFIGURED';
@@ -51,9 +55,20 @@ async function generateJson({ systemPrompt, userPrompt, imagePath = null }) {
   }
 
   const parts = [{ text: userPrompt }];
-  const imagePart = await readImageInlineData(imagePath);
-  if (imagePart) {
-    parts.push(imagePart);
+  const imageEntries = [
+    ...(imagePath ? [{ label: 'Attached image', path: imagePath }] : []),
+    ...images,
+  ];
+
+  for (const entry of imageEntries) {
+    if (!entry?.path) continue;
+    const imagePart = await readImageInlineData(entry.path);
+    if (imagePart) {
+      if (entry.label) {
+        parts.push({ text: `[Image: ${entry.label}]` });
+      }
+      parts.push(imagePart);
+    }
   }
 
   const model = encodeURIComponent(config.geminiModel);

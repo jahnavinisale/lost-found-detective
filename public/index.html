@@ -7,151 +7,448 @@
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
 <body>
+  <!-- Living Night City Detective Background -->
+  <div id="nightCityBg" class="night-city-bg" aria-hidden="true">
+    <!-- Layer 1: Slowly moving aurora gradient (deep navy, violet, amber) -->
+    <div class="bg-aurora"></div>
+
+    <!-- Layer 2: Constellation canvas of glowing particles & clue lines -->
+    <canvas id="clueConstellationCanvas" class="bg-constellation"></canvas>
+
+    <!-- Layer 3: Hidden faint item icons + cursor/touch flashlight spotlight -->
+    <div id="bgHiddenIcons" class="bg-hidden-icons"></div>
+    <div class="bg-flashlight"></div>
+
+    <!-- Layer 4: Glowing city skyline silhouette with scroll parallax -->
+    <div class="bg-skyline-wrap">
+      <div class="bg-skyline-glow"></div>
+      <svg id="bgSkylineBack" class="bg-skyline bg-skyline--back" viewBox="0 0 1440 260" preserveAspectRatio="none">
+        <path d="M0,260 L0,165 L52,165 L52,115 L110,115 L110,145 L155,145 L155,72 L212,72 L212,150 L270,150 L270,95 L330,95 L330,52 L386,52 L386,132 L448,132 L448,88 L516,88 L516,158 L585,158 L585,60 L648,60 L648,125 L710,125 L710,44 L765,44 L765,112 L830,112 L830,146 L892,146 L892,76 L962,76 L962,135 L1035,135 L1035,58 L1098,58 L1098,128 L1168,128 L1168,84 L1238,84 L1238,150 L1305,150 L1305,94 L1375,94 L1375,140 L1440,140 L1440,260 Z" />
+      </svg>
+      <svg id="bgSkylineFront" class="bg-skyline bg-skyline--front" viewBox="0 0 1440 220" preserveAspectRatio="none">
+        <path d="M0,220 L0,145 L38,145 L38,108 L92,108 L92,162 L145,162 L145,92 L188,92 L188,68 L206,68 L206,92 L240,92 L240,148 L302,148 L302,105 L360,105 L360,164 L415,164 L415,78 L475,78 L475,136 L535,136 L535,102 L598,102 L598,156 L662,156 L662,82 L724,82 L724,132 L788,132 L788,64 L816,42 L844,64 L844,142 L912,142 L912,96 L978,96 L978,155 L1048,155 L1048,88 L1116,88 L1116,138 L1182,138 L1182,74 L1250,74 L1250,152 L1318,152 L1318,104 L1388,104 L1388,148 L1440,148 L1440,220 Z" />
+        <!-- Lit warm amber & violet city windows -->
+        <g class="skyline-windows">
+          <rect x="52" y="122" width="6" height="8" /><rect x="68" y="122" width="6" height="8" />
+          <rect x="52" y="138" width="6" height="8" /><rect x="160" y="106" width="7" height="9" />
+          <rect x="176" y="106" width="7" height="9" /><rect x="198" y="124" width="7" height="9" />
+          <rect x="316" y="118" width="6" height="8" /><rect x="334" y="118" width="6" height="8" />
+          <rect x="428" y="94" width="7" height="9" /><rect x="446" y="94" width="7" height="9" />
+          <rect x="428" y="112" width="7" height="9" /><rect x="550" y="118" width="6" height="8" />
+          <rect x="678" y="98" width="7" height="9" /><rect x="698" y="98" width="7" height="9" />
+          <rect x="678" y="116" width="7" height="9" /><rect x="802" y="80" width="7" height="10" />
+          <rect x="820" y="80" width="7" height="10" /><rect x="802" y="100" width="7" height="10" />
+          <rect x="928" y="112" width="6" height="8" /><rect x="946" y="112" width="6" height="8" />
+          <rect x="1064" y="104" width="7" height="9" /><rect x="1084" y="104" width="7" height="9" />
+          <rect x="1198" y="90" width="7" height="9" /><rect x="1216" y="90" width="7" height="9" />
+          <rect x="1198" y="110" width="7" height="9" /><rect x="1334" y="120" width="6" height="8" />
+          <rect x="1352" y="120" width="6" height="8" />
+        </g>
+      </svg>
+    </div>
+  </div>
+
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
         <span class="brand-badge" aria-hidden="true">🕵️</span>
         <div>
-          <h1>Lost &amp; Found Detective</h1>
-          <p class="subtitle">AI-assisted evidence profiling, lead matching &amp; zero-leak ownership verification</p>
+          <h1 data-i18n="appTitle">Lost &amp; Found Detective</h1>
+          <p class="subtitle" data-i18n="appSubtitle">Multilingual AI matching, 3-question verification &amp; privacy-first case handling</p>
         </div>
       </div>
 
       <div class="status-cluster">
         <div class="stat-pill">
-          <span class="stat-label">Lost</span>
+          <span class="stat-label" data-i18n="statLost">Lost</span>
           <strong id="statLost">0</strong>
         </div>
         <div class="stat-pill">
-          <span class="stat-label">Found</span>
+          <span class="stat-label" data-i18n="statFound">Found</span>
           <strong id="statFound">0</strong>
         </div>
         <div class="stat-pill">
-          <span class="stat-label">Resolved</span>
+          <span class="stat-label" data-i18n="statResolved">Closed</span>
           <strong id="statResolved">0</strong>
         </div>
-        <div id="aiStatusBadge" class="ai-badge ai-badge--pending">Checking AI...</div>
+        <select id="languageSwitcher" class="lang-select" aria-label="Language" data-i18n-title="languageLabel">
+          <option value="en">English</option>
+          <option value="kn">ಕನ್ನಡ (Kannada)</option>
+          <option value="hi">हिन्दी (Hindi)</option>
+          <option value="ta">தமிழ் (Tamil)</option>
+          <option value="te">తెలుగు (Telugu)</option>
+        </select>
+        <button type="button" id="notifBellBtn" class="notif-bell" aria-label="Notifications">
+          🔔 <span id="notifUnreadBadge" class="notif-count">0</span>
+        </button>
+        <div id="aiStatusBadge" class="ai-badge ai-badge--pending" data-i18n="aiChecking">Checking AI...</div>
       </div>
     </div>
   </header>
 
-  <main class="layout">
-    <aside class="panel report-panel">
-      <h2>File a Case Report</h2>
-      <form id="reportForm" novalidate>
-        <div class="type-toggle" role="radiogroup" aria-label="Report type">
-          <button type="button" class="toggle-btn active" data-type="lost">I Lost Something</button>
-          <button type="button" class="toggle-btn" data-type="found">I Found Something</button>
-        </div>
-        <input type="hidden" id="itemType" name="type" value="lost" />
+  <div id="toastBanner" class="toast-banner hidden" role="status" aria-live="polite"></div>
 
-        <div class="field">
-          <label for="itemImage">Evidence Photo</label>
-          <div class="upload-box" id="uploadBox">
-            <input type="file" id="itemImage" name="image" accept="image/png,image/jpeg,image/webp,image/gif" />
-            <div id="uploadPlaceholder" class="upload-placeholder">
-              <span>Click or drop an image (JPG, PNG, WEBP, GIF &bull; max 5 MB)</span>
-            </div>
-            <div id="imagePreviewWrap" class="image-preview-wrap hidden">
-              <img id="imagePreview" alt="Uploaded item preview" />
-              <button type="button" id="clearImageBtn" class="btn-link">Remove image</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="field">
-          <label for="description">Public Description <span class="req">*</span></label>
-          <textarea
-            id="description"
-            name="description"
-            rows="3"
-            required
-            placeholder="Describe color, brand, size, and visible characteristics..."
-          ></textarea>
-        </div>
-
-        <div class="field-row">
-          <div class="field">
-            <label for="location">Location <span class="req">*</span></label>
-            <input
-              type="text"
-              id="location"
-              name="location"
-              required
-              placeholder="e.g. Central Library 2nd floor"
-            />
-          </div>
-          <div class="field">
-            <label for="eventTime">Date &amp; Time <span class="req">*</span></label>
-            <input type="datetime-local" id="eventTime" name="eventTime" required />
-          </div>
-        </div>
-
-        <div class="field">
-          <label for="reporterName">Your Name / Contact Handle</label>
-          <input
-            type="text"
-            id="reporterName"
-            name="reporterName"
-            placeholder="e.g. Alex (room 204 or @alex)"
-          />
-        </div>
-
-        <div id="privateDetailsGroup" class="field private-box hidden">
-          <label for="privateDetails">
-            🔒 Private Details (Marks, Contents — Server Secret)
-          </label>
-          <p class="private-hint">
-            Never sent to any other client. Only our server-side AI Detective uses these details to verify ownership claims.
-          </p>
-          <textarea
-            id="privateDetails"
-            name="privateDetails"
-            rows="3"
-            placeholder="e.g. Scratch behind left corner, red keychain inside, sticker with initials 'M.K.'"
-          ></textarea>
-        </div>
-
-        <div id="formMessage" class="form-message hidden" role="alert"></div>
-
-        <button type="submit" id="submitReportBtn" class="btn-primary">
-          Submit Case Report
-        </button>
-      </form>
-    </aside>
-
-    <section class="panel board-panel">
-      <div class="board-header">
-        <h2>Case Board</h2>
-        <div class="board-controls">
-          <div class="filter-tabs" role="tablist">
-            <button type="button" class="filter-btn active" data-filter="all">All</button>
-            <button type="button" class="filter-btn" data-filter="lost">Lost</button>
-            <button type="button" class="filter-btn" data-filter="found">Found</button>
-            <button type="button" class="filter-btn" data-filter="resolved">Resolved</button>
-          </div>
-          <input
-            type="search"
-            id="searchInput"
-            class="search-input"
-            placeholder="Search clues, location, item..."
-            aria-label="Search cases"
-          />
+  <div class="page-shell">
+    <!-- 1. Hero Section -->
+    <section class="hero glass-card reveal is-visible" aria-labelledby="heroHeadline">
+      <div>
+        <div class="hero-eyebrow" data-i18n="agencyEyebrow">24/7 AI-Assisted Recovery Bureau</div>
+        <h2 id="heroHeadline" class="hero-headline" data-i18n="heroHeadline">Lost something? Put a detective on the case.</h2>
+        <p class="hero-copy" data-i18n="heroSubcopy">
+          Upload a clue in any of 5 languages. Our Detective Agents scan photos, match leads, verify hidden marks, and protect sensitive evidence.
+        </p>
+        <div class="hero-actions">
+          <button type="button" id="heroLostBtn" class="hero-cta hero-cta--lost">
+            <span aria-hidden="true">🚨</span>
+            <span data-i18n="heroLostBtn">I Lost Something</span>
+          </button>
+          <button type="button" id="heroFoundBtn" class="hero-cta hero-cta--found">
+            <span aria-hidden="true">🔎</span>
+            <span data-i18n="heroFoundBtn">I Found Something</span>
+          </button>
         </div>
       </div>
 
-      <div id="casesGrid" class="cases-grid"></div>
-      <div id="emptyState" class="empty-state hidden">
-        <p>No cases match your current filter. File a report on the left to start an investigation.</p>
+      <div class="hero-stage" aria-hidden="true">
+        <div class="hero-stage-ring"></div>
+        <div class="floating-item floating-item--1">🔑</div>
+        <div class="floating-item floating-item--2">👛</div>
+        <div class="floating-item floating-item--3">🪪</div>
+        <div class="floating-item floating-item--4">💊</div>
+        <div class="floating-item floating-item--5">🕶️</div>
+        <div class="floating-item floating-item--6">📱</div>
+        <svg class="hero-magnifier" viewBox="0 0 64 64" fill="none">
+          <circle cx="27" cy="27" r="18" stroke="currentColor" stroke-width="4.5" fill="rgba(251,191,36,0.12)" />
+          <path d="M18 22C20 17 25 15 30 16" stroke="#fffbeb" stroke-width="2.5" stroke-linecap="round" />
+          <line x1="40.5" y1="40.5" x2="56" y2="56" stroke="currentColor" stroke-width="6" stroke-linecap="round" />
+        </svg>
       </div>
     </section>
-  </main>
+
+    <!-- 2. 3-Step How It Works Timeline -->
+    <section class="how-section glass-card reveal" aria-labelledby="howTitle">
+      <h2 id="howTitle" class="section-heading" data-i18n="howItWorksTitle">How the Agency Works</h2>
+      <div class="how-grid">
+        <article class="how-step">
+          <span class="how-num">1</span>
+          <div>
+            <h3 data-i18n="howStep1Title">1. Report</h3>
+            <p data-i18n="howStep1Desc">Snap or drop a photo, speak or type in 5 languages, and lock private marks safely on the server.</p>
+          </div>
+        </article>
+        <article class="how-step">
+          <span class="how-num">2</span>
+          <div>
+            <h3 data-i18n="howStep2Title">2. Match</h3>
+            <p data-i18n="howStep2Desc">Our AI Matcher scans images, text, time, and location to score opposite-type leads from 0 to 100.</p>
+          </div>
+        </article>
+        <article class="how-step">
+          <span class="how-num">3</span>
+          <div>
+            <h3 data-i18n="howStep3Title">3. Recover</h3>
+            <p data-i18n="howStep3Desc">Pass 3 secret verification questions, receive a one-time handover code, and stamp the case solved.</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <main class="layout">
+      <!-- 3. Step-by-Step Report Wizard -->
+      <aside id="reportSection" class="panel glass-card report-panel reveal">
+        <h2 data-i18n="fileReportTitle">File a Case Report</h2>
+
+        <div class="wizard-header">
+          <div class="wizard-meta">
+            <span id="wizardStepCounter">Step 1 of 3</span>
+            <span id="wizardPercent">33%</span>
+          </div>
+          <div class="wizard-progress-track" role="progressbar" aria-valuemin="1" aria-valuemax="3" aria-valuenow="1" id="wizardProgressBar">
+            <div id="wizardProgressFill" class="wizard-progress-fill"></div>
+          </div>
+          <div class="wizard-steps" role="tablist" aria-label="Report wizard steps">
+            <button type="button" class="wizard-step-pill active" data-step="1" aria-current="step" data-i18n="wizardStep1Label">1. Type &amp; Photo</button>
+            <button type="button" class="wizard-step-pill" data-step="2" data-i18n="wizardStep2Label">2. Clues &amp; Location</button>
+            <button type="button" class="wizard-step-pill" data-step="3" data-i18n="wizardStep3Label">3. Secret Marks &amp; File</button>
+          </div>
+        </div>
+
+        <div id="draftBanner" class="draft-banner hidden">
+          <span id="draftBannerText" data-i18n="draftRestored">Saved form draft restored from previous attempt.</span>
+          <button type="button" id="discardDraftBtn" class="btn-link" data-i18n="discardDraft">Discard Saved Draft</button>
+        </div>
+
+        <form id="reportForm" novalidate>
+          <!-- Wizard Step 1 -->
+          <div class="wizard-pane" data-step-pane="1">
+            <div class="type-toggle" role="radiogroup" aria-label="Report type">
+              <button type="button" class="toggle-btn active" data-type="lost" data-i18n="lostToggle">I Lost Something</button>
+              <button type="button" class="toggle-btn" data-type="found" data-i18n="foundToggle">I Found Something</button>
+            </div>
+            <input type="hidden" id="itemType" name="type" value="lost" />
+
+            <div class="field">
+              <label for="itemImage" data-i18n="evidencePhoto">Evidence Photo</label>
+              <div class="upload-box" id="uploadBox">
+                <input type="file" id="itemImage" name="image" accept="image/png,image/jpeg,image/webp,image/gif" />
+                <div id="uploadPlaceholder" class="upload-placeholder">
+                  <span id="uploadPromptText" data-i18n="uploadPrompt">Click or drop an image (JPG, PNG, WEBP, GIF • max 5 MB)</span>
+                </div>
+                <div id="imagePreviewWrap" class="image-preview-wrap hidden">
+                  <img id="imagePreview" alt="Uploaded item preview" />
+                  <button type="button" id="clearImageBtn" class="btn-link" data-i18n="removeImage">Remove image</button>
+                </div>
+              </div>
+              <p class="field-hint" data-i18n="sensitiveUploadHint">
+                Privacy notice: Photos showing an ID card, bank card, or phone number will have their public preview hidden automatically.
+              </p>
+            </div>
+
+            <div class="field privacy-toggle-box">
+              <label class="checkbox-row" for="privacyProtectedInput">
+                <input type="checkbox" id="privacyProtectedInput" name="privacyProtected" value="true" />
+                <span data-i18n="privacyModeToggle">🛡️ Privacy-Protected High-Value Mode (Gold, Jewellery, Cash, Electronics, Documents)</span>
+              </label>
+              <p class="field-hint" data-i18n="privacyModeHint">
+                Auto-detected or manual. Public view hides photos, exact location, contact info, and distinctive clues. ID numbers are never stored.
+              </p>
+            </div>
+
+            <div class="wizard-nav">
+              <button type="button" class="btn-primary wizard-next-btn" data-next="2" data-i18n="wizardNext">Continue</button>
+            </div>
+          </div>
+
+          <!-- Wizard Step 2 -->
+          <div class="wizard-pane hidden" data-step-pane="2">
+            <div class="field">
+              <div class="label-with-mic">
+                <label for="description"><span data-i18n="publicDescription">Public Description</span> <span class="req">*</span></label>
+                <button type="button" id="descMicBtn" class="voice-btn" data-i18n-title="voiceStart">🎙️</button>
+              </div>
+              <textarea
+                id="description"
+                name="description"
+                rows="3"
+                required
+                data-i18n-placeholder="descriptionPlaceholder"
+                placeholder="Type or use mic in English, Kannada, Hindi, Tamil, or Telugu..."
+              ></textarea>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <div class="label-with-mic">
+                  <label for="location"><span data-i18n="location">Location</span> <span class="req">*</span></label>
+                  <button type="button" id="locMicBtn" class="voice-btn" data-i18n-title="voiceStart">🎙️</button>
+                </div>
+                <input
+                  type="text"
+                  id="location"
+                  name="location"
+                  required
+                  data-i18n-placeholder="locationPlaceholder"
+                  placeholder="e.g. Central Library 2nd floor"
+                />
+              </div>
+              <div class="field">
+                <label for="eventTime"><span data-i18n="dateTime">Date &amp; Time</span> <span class="req">*</span></label>
+                <input type="datetime-local" id="eventTime" name="eventTime" required />
+              </div>
+            </div>
+
+            <div id="voiceSupportNote" class="field-hint hidden"></div>
+
+            <div class="wizard-nav">
+              <button type="button" class="btn-secondary wizard-prev-btn" data-prev="1" data-i18n="wizardBack">Back</button>
+              <button type="button" class="btn-primary wizard-next-btn" style="flex:1;" data-next="3" data-i18n="wizardNext">Continue</button>
+            </div>
+          </div>
+
+          <!-- Wizard Step 3 -->
+          <div class="wizard-pane hidden" data-step-pane="3">
+            <div class="field">
+              <label for="reporterName" data-i18n="reporterName">Your Name / Contact Handle</label>
+              <input
+                type="text"
+                id="reporterName"
+                name="reporterName"
+                data-i18n-placeholder="reporterPlaceholder"
+                placeholder="e.g. Alex"
+              />
+            </div>
+
+            <div class="field private-box" style="background:rgba(56,189,248,0.1); border-color:rgba(125,211,252,0.45);">
+              <label for="contactDetails" data-i18n="privateContactLabel">
+                🔐 Private Contact Details (Phone / Email — Never Public)
+              </label>
+              <input
+                type="text"
+                id="contactDetails"
+                name="contactDetails"
+                data-i18n-placeholder="privateContactPlaceholder"
+                placeholder="e.g. +91 9876543210 or alex@example.com"
+              />
+              <p class="field-hint" data-i18n="privateContactHint">
+                Stored privately on the server. Unlocked only after verification and mutual consent.
+              </p>
+            </div>
+
+            <div id="privateDetailsGroup" class="field private-box hidden">
+              <label for="privateDetails" data-i18n="privateDetailsLabel">
+                🔒 Private Details (Marks, Contents — Server Secret)
+              </label>
+              <p class="private-hint" data-i18n="privateDetailsHint">
+                Never translated or sent to any other client. The Verifier uses these details to ask 3 challenge questions.
+              </p>
+              <textarea
+                id="privateDetails"
+                name="privateDetails"
+                rows="3"
+                data-i18n-placeholder="privateDetailsPlaceholder"
+                placeholder="e.g. Scratch behind left corner, red keychain inside, initials 'M.K.'"
+              ></textarea>
+            </div>
+
+            <div id="reportScanner" class="scanner-panel hidden" aria-live="polite">
+              <div class="radar-scope" aria-hidden="true">
+                <div class="radar-ring radar-ring--1"></div>
+                <div class="radar-ring radar-ring--2"></div>
+                <div class="radar-sweep"></div>
+                <span class="radar-blip radar-blip--a"></span>
+                <span class="radar-blip radar-blip--b"></span>
+                <svg class="scanner-glass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="11" cy="11" r="7"></circle>
+                  <line x1="16.65" y1="16.65" x2="21" y2="21"></line>
+                </svg>
+              </div>
+              <div class="scanner-copy">
+                <strong data-i18n="scanningClues">Radar scanning clues across case files...</strong>
+                <div class="scanner-lines"><span></span><span></span><span></span></div>
+              </div>
+            </div>
+
+            <div class="wizard-nav">
+              <button type="button" class="btn-secondary wizard-prev-btn" data-prev="2" data-i18n="wizardBack">Back</button>
+              <button type="submit" id="submitReportBtn" class="btn-primary" style="flex:1;" data-i18n="submitReport">
+                Submit Case Report
+              </button>
+              <button type="button" id="retrySubmitBtn" class="btn-secondary hidden" data-i18n="retrySubmit">
+                Retry Submit
+              </button>
+            </div>
+          </div>
+
+          <div id="formMessage" class="form-message hidden" role="alert" style="margin-top:12px;"></div>
+        </form>
+      </aside>
+
+      <!-- Case Board, Notifications & Agent Timeline -->
+      <section class="panel glass-card board-panel reveal">
+        <div class="workspace-tabs" role="tablist">
+          <button type="button" class="workspace-tab active" data-view="board" data-i18n="tabBoard">Case Board</button>
+          <button type="button" class="workspace-tab" data-view="notifications">
+            <span data-i18n="tabNotifications">Notifications</span> <span id="notifTabCount" class="tab-pill">0</span>
+          </button>
+          <button type="button" class="workspace-tab" data-view="activity">
+            <span data-i18n="tabActivity">Agent Activity Log</span> <span id="activityTabCount" class="tab-pill">0</span>
+          </button>
+        </div>
+
+        <div id="viewBoard" class="workspace-view">
+          <div class="board-header">
+            <h2 data-i18n="activeCasesTitle">Active Cases</h2>
+            <div class="board-controls">
+              <div class="filter-tabs" role="tablist">
+                <button type="button" class="filter-btn active" data-filter="all" data-i18n="filterAll">All</button>
+                <button type="button" class="filter-btn" data-filter="lost" data-i18n="filterLost">Lost</button>
+                <button type="button" class="filter-btn" data-filter="found" data-i18n="filterFound">Found</button>
+                <button type="button" class="filter-btn" data-filter="resolved" data-i18n="filterClosed">Closed / Returned</button>
+              </div>
+              <input
+                type="search"
+                id="searchInput"
+                class="search-input"
+                data-i18n-placeholder="searchPlaceholder"
+                placeholder="Search clues, location, item..."
+                aria-label="Search cases"
+              />
+            </div>
+          </div>
+
+          <div id="casesGrid" class="cases-grid"></div>
+          <div id="emptyState" class="empty-state hidden">
+            <p data-i18n="emptyCases">No cases match your current filter. File a report on the left to start an investigation.</p>
+          </div>
+        </div>
+
+        <div id="viewNotifications" class="workspace-view hidden">
+          <div class="board-header">
+            <h2 data-i18n="notificationsTitle">In-App Notifications</h2>
+            <button type="button" id="markAllReadBtn" class="btn-secondary" data-i18n="markAllRead">Mark All Read</button>
+          </div>
+          <div id="notificationsList" class="stack-list"></div>
+        </div>
+
+        <div id="viewActivity" class="workspace-view hidden">
+          <div class="board-header">
+            <h2 data-i18n="activityTitle">Agent Activity Log</h2>
+            <select id="agentFilterSelect" class="agent-select" aria-label="Filter activity by agent">
+              <option value="all" data-i18n="allAgents">All Agents</option>
+              <option value="Orchestrator">Orchestrator</option>
+              <option value="Intake">Intake</option>
+              <option value="Matcher">Matcher</option>
+              <option value="Verifier">Verifier</option>
+              <option value="Notifier">Notifier</option>
+            </select>
+          </div>
+          <div id="activityList" class="timeline"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="confettiLayer" class="confetti-layer hidden" aria-hidden="true"></div>
 
   <div id="dossierModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="dossierTitle">
     <div class="modal-backdrop" id="modalBackdrop"></div>
-    <div class="modal-card">
+    <div class="modal-card dossier-paper">
       <button type="button" id="closeModalBtn" class="modal-close" aria-label="Close case dossier">&times;</button>
       <div id="dossierContent"></div>
+    </div>
+  </div>
+
+  <!-- Celebration Mini-Game Modal (Unlocked only after handover code confirmation) -->
+  <div id="victoryGameModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="victoryGameTitle">
+    <div class="modal-backdrop" id="victoryGameBackdrop"></div>
+    <div class="modal-card victory-game-card">
+      <button type="button" id="closeVictoryGameBtn" class="modal-close" aria-label="Close victory game">&times;</button>
+      <h2 id="victoryGameTitle" style="margin:0 0 6px;" data-i18n="victoryGameTitle">Detective's Bag — Victory Catch</h2>
+      <p class="subtitle" style="margin:0 0 12px;" data-i18n="victoryGameDesc">
+        Catch falling lost items (keys, wallet, phone, bag) in your detective's bag for 30 seconds!
+      </p>
+
+      <div class="game-hud">
+        <span class="stat-pill"><span data-i18n="gameScore">Score</span>: <strong id="gameScoreValue">0</strong></span>
+        <span class="stat-pill"><span data-i18n="gameTime">Time</span>: <strong id="gameTimeValue">30s</strong></span>
+      </div>
+
+      <div class="game-stage">
+        <canvas id="victoryGameCanvas" aria-label="Celebration Catch Game"></canvas>
+        <div id="victoryGameOver" class="game-over-overlay hidden">
+          <div class="solved-stamp solved-stamp--dossier" data-i18n="caseSolvedStamp">CASE SOLVED</div>
+          <h3 style="margin:6px 0;" data-i18n="gameOverTitle">Shift Complete!</h3>
+          <p id="gameFinalScore" class="game-final-score"></p>
+          <div class="submit-actions" style="justify-content:center; margin-top:12px;">
+            <button type="button" id="playAgainBtn" class="btn-primary" style="width:auto;" data-i18n="playAgain">Play Again</button>
+            <button type="button" id="closeGameOverBtn" class="btn-secondary" data-i18n="closeGame">Close</button>
+          </div>
+        </div>
+      </div>
+
+      <p class="field-hint" style="text-align:center; margin-top:10px;" data-i18n="controlsHint">
+        Move with Mouse, Touch drag, or Left/Right Arrow keys
+      </p>
     </div>
   </div>
 

@@ -1,9 +1,14 @@
 const geminiService = require('../services/geminiService');
 
-const SYSTEM_PROMPT = `You are the Matchmaker Agent for "Lost & Found Detective".
-Compare ONE source item against a list of opposite-type candidate items (lost vs found).
-Use ONLY the provided public descriptions, locations, timestamps, and AI profiles.
-Score each candidate from 0 to 100 based on item similarity, location proximity, and plausible timeline (found time should usually be at or after lost time).
+const SYSTEM_PROMPT = `You are the Matcher Agent for "Lost & Found Detective".
+Compare ONE source report against opposite-type candidate reports (lost vs found).
+Use the English translated descriptions/locations (plus original text if needed) and evaluate EACH candidate across FOUR signals:
+1. Image: visual similarity if images are attached (note if one or both lack images).
+2. Text: description, category, brand, color, and clues.
+3. Time: plausibility and proximity between lost time and found time.
+4. Location: geographic or venue proximity.
+
+NEVER invent or assume hidden private details. Use only the public fields and attached images.
 Return valid JSON with this exact shape:
 {
   "matches": [
@@ -11,21 +16,31 @@ Return valid JSON with this exact shape:
       "candidateId": "id from candidate list",
       "score": 0,
       "confidenceLabel": "High | Medium | Low",
-      "reasoning": "concise 1-2 sentence explanation",
+      "reasons": [
+        "Image: ...",
+        "Text: ...",
+        "Time: ...",
+        "Location: ..."
+      ],
+      "reasoning": "concise 1-2 sentence overall match summary",
       "matchingClues": ["shared clues"],
       "discrepancies": ["notable differences if any"]
     }
   ]
 }
-Only include candidates with score >= 25, sorted highest score first.`;
+Score every plausible candidate from 0 to 100 and include candidates with score >= 25, sorted highest score first.`;
 
 function serializeForPrompt(item) {
   return {
     id: item.id,
     type: item.type,
-    description: item.description,
-    location: item.location,
+    hasImage: Boolean(item.imageDiskPath || item.imageUrl),
+    sourceLanguage: item.sourceLanguage || 'en',
+    description: item.descriptionEn || item.description,
+    originalDescription: item.description,
+    location: item.locationEn || item.location,
     eventTime: item.eventTime,
+    isUrgent: Boolean(item.isUrgent),
     aiProfile: item.aiProfile ? {
       category: item.aiProfile.category,
       itemName: item.aiProfile.itemName,
@@ -36,27 +51,91 @@ function serializeForPrompt(item) {
   };
 }
 
-function keywordFallbackMatch(sourceItem, candidates) {
-  const sourceWords = new Set(
-    `${sourceItem.description} ${sourceItem.location}`
+function tokenize(text) {
+  return new Set(
+    String(text || '')
       .toLowerCase()
       .split(/\W+/)
       .filter((w) => w.length > 2)
   );
+}
+
+function computeTimeSignal(sourceItem, candidate) {
+  const srcDate = new Date(sourceItem.eventTime);
+  const candDate = new Date(candidate.eventTime);
+  if (Number.isNaN(srcDate.getTime()) || Number.isNaN(candDate.getTime())) {
+    return { points: 5, reason: 'Time: timestamps provided but could not be compared precisely.' };
+  }
+
+  const lostTime = sourceItem.type === 'lost' ? srcDate : candDate;
+  const foundTime = sourceItem.type === 'found' ? srcDate : candDate;
+  const diffHours = (foundTime - lostTime) / (1000 * 60 * 60);
+
+  if (diffHours >= -1 && diffHours <= 48) {
+    return {
+      points: 20,
+      reason: `Time: found time aligns within ${Math.max(0, Math.round(diffHours))}h of lost time.`,
+    };
+  }
+  if (diffHours > 48 && diffHours <= 168) {
+    return {
+      points: 12,
+      reason: `Time: found ${Math.round(diffHours / 24)} day(s) after lost report.`,
+    };
+  }
+  return {
+    points: 0,
+    reason: diffHours < -1
+      ? 'Time: found timestamp appears earlier than lost timestamp.'
+      : 'Time: large time gap between reports.',
+  };
+}
+
+function fallbackMatch(sourceItem, candidates) {
+  const srcDesc = `${sourceItem.descriptionEn || sourceItem.description} ${sourceItem.description} ${sourceItem.aiProfile?.itemName || ''}`;
+  const srcTextWords = tokenize(srcDesc);
+  const srcLocWords = tokenize(`${sourceItem.locationEn || sourceItem.location} ${sourceItem.location}`);
 
   return candidates
     .map((candidate) => {
-      const candidateText = `${candidate.description} ${candidate.location}`.toLowerCase();
-      const hits = [...sourceWords].filter((word) => candidateText.includes(word));
-      const score = Math.min(85, hits.length * 18);
+      const candText = `${candidate.descriptionEn || candidate.description} ${candidate.description} ${candidate.aiProfile?.itemName || ''}`.toLowerCase();
+      const textHits = [...srcTextWords].filter((w) => candText.includes(w));
+      const textPoints = Math.min(45, textHits.length * 15);
+
+      const candLoc = `${candidate.locationEn || candidate.location} ${candidate.location}`.toLowerCase();
+      const locHits = [...srcLocWords].filter((w) => candLoc.includes(w));
+      const locPoints = Math.min(25, locHits.length * 13);
+
+      const timeSignal = computeTimeSignal(sourceItem, candidate);
+
+      const bothHaveImages = Boolean(
+        (sourceItem.imageDiskPath || sourceItem.imageUrl) &&
+        (candidate.imageDiskPath || candidate.imageUrl)
+      );
+      const imagePoints = bothHaveImages ? 10 : 0;
+      const imageReason = bothHaveImages
+        ? 'Image: both reports include photos (configure GEMINI_API_KEY for visual comparison).'
+        : 'Image: visual comparison skipped because at least one report lacks a photo.';
+
+      const score = Math.max(0, Math.min(100, textPoints + locPoints + timeSignal.points + imagePoints));
+      const reasons = [
+        imageReason,
+        textHits.length
+          ? `Text: shared terms (${textHits.slice(0, 4).join(', ')}).`
+          : 'Text: minimal keyword overlap.',
+        timeSignal.reason,
+        locHits.length
+          ? `Location: matching place terms (${locHits.slice(0, 3).join(', ')}).`
+          : 'Location: different location wording.',
+      ];
+
       return {
         candidateId: candidate.id,
         score,
-        confidenceLabel: score >= 65 ? 'High' : score >= 40 ? 'Medium' : 'Low',
-        reasoning: hits.length
-          ? `Keyword overlap on: ${hits.slice(0, 4).join(', ')}. (Keyword fallback — configure GEMINI_API_KEY for full AI matching.)`
-          : 'Low keyword overlap.',
-        matchingClues: hits.slice(0, 4),
+        confidenceLabel: score >= 70 ? 'High' : score >= 45 ? 'Medium' : 'Low',
+        reasons,
+        reasoning: reasons.join(' '),
+        matchingClues: [...textHits.slice(0, 3), ...locHits.slice(0, 2)],
         discrepancies: [],
         aiAnalyzed: false,
       };
@@ -66,27 +145,43 @@ function keywordFallbackMatch(sourceItem, candidates) {
     .slice(0, 5);
 }
 
-async function findMatches(sourceItem, allPublicItems) {
+async function findMatches(sourceItem, allRawItems) {
   const oppositeType = sourceItem.type === 'lost' ? 'found' : 'lost';
-  const candidates = allPublicItems.filter(
-    (item) => item.id !== sourceItem.id && item.type === oppositeType && item.status !== 'resolved'
+  const candidates = allRawItems.filter(
+    (item) =>
+      item.id !== sourceItem.id &&
+      item.type === oppositeType &&
+      item.status !== 'resolved' &&
+      item.status !== 'returned'
   );
 
   if (candidates.length === 0) {
-    return { matches: [], aiAnalyzed: geminiService.isConfigured() };
+    return { matches: [], candidatesChecked: 0, aiAnalyzed: geminiService.isConfigured() };
   }
 
   if (!geminiService.isConfigured()) {
     return {
-      matches: keywordFallbackMatch(sourceItem, candidates),
+      matches: fallbackMatch(sourceItem, candidates),
+      candidatesChecked: candidates.length,
       aiAnalyzed: false,
     };
+  }
+
+  const topCandidates = candidates.slice(0, 12);
+  const images = [];
+  if (sourceItem.imageDiskPath) {
+    images.push({ label: `Source report ${sourceItem.id}`, path: sourceItem.imageDiskPath });
+  }
+  for (const cand of topCandidates.slice(0, 5)) {
+    if (cand.imageDiskPath) {
+      images.push({ label: `Candidate ${cand.id}`, path: cand.imageDiskPath });
+    }
   }
 
   const userPrompt = JSON.stringify(
     {
       sourceItem: serializeForPrompt(sourceItem),
-      candidates: candidates.slice(0, 20).map(serializeForPrompt),
+      candidates: topCandidates.map(serializeForPrompt),
     },
     null,
     2
@@ -96,30 +191,36 @@ async function findMatches(sourceItem, allPublicItems) {
     const result = await geminiService.generateJson({
       systemPrompt: SYSTEM_PROMPT,
       userPrompt,
-      imagePath: sourceItem.imageDiskPath || null,
+      images,
     });
 
-    const validIds = new Set(candidates.map((c) => c.id));
+    const validIds = new Set(topCandidates.map((c) => c.id));
     const matches = (Array.isArray(result.matches) ? result.matches : [])
       .filter((m) => validIds.has(m.candidateId))
-      .map((m) => ({
-        candidateId: String(m.candidateId),
-        score: Math.max(0, Math.min(100, Number(m.score) || 0)),
-        confidenceLabel: ['High', 'Medium', 'Low'].includes(m.confidenceLabel)
-          ? m.confidenceLabel
-          : 'Medium',
-        reasoning: String(m.reasoning || ''),
-        matchingClues: Array.isArray(m.matchingClues) ? m.matchingClues.map(String) : [],
-        discrepancies: Array.isArray(m.discrepancies) ? m.discrepancies.map(String) : [],
-        aiAnalyzed: true,
-      }))
+      .map((m) => {
+        const score = Math.max(0, Math.min(100, Number(m.score) || 0));
+        const reasons = Array.isArray(m.reasons) ? m.reasons.map(String).slice(0, 6) : [];
+        return {
+          candidateId: String(m.candidateId),
+          score,
+          confidenceLabel: ['High', 'Medium', 'Low'].includes(m.confidenceLabel)
+            ? m.confidenceLabel
+            : score >= 70 ? 'High' : score >= 45 ? 'Medium' : 'Low',
+          reasons,
+          reasoning: String(m.reasoning || reasons.join(' ')),
+          matchingClues: Array.isArray(m.matchingClues) ? m.matchingClues.map(String) : [],
+          discrepancies: Array.isArray(m.discrepancies) ? m.discrepancies.map(String) : [],
+          aiAnalyzed: true,
+        };
+      })
       .sort((a, b) => b.score - a.score)
       .slice(0, 5);
 
-    return { matches, aiAnalyzed: true };
+    return { matches, candidatesChecked: topCandidates.length, aiAnalyzed: true };
   } catch (error) {
     return {
-      matches: keywordFallbackMatch(sourceItem, candidates),
+      matches: fallbackMatch(sourceItem, candidates),
+      candidatesChecked: candidates.length,
       aiAnalyzed: false,
       note: error.message,
     };

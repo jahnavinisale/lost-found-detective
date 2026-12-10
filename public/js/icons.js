@@ -26,6 +26,7 @@ const ICON_PATHS = {
   trophy: '<path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 6H4v2a3 3 0 0 0 3 3"/><path d="M17 6h3v2a3 3 0 0 1-3 3"/>',
 };
 
+/** Renders the original magnifying-glass-and-location-pin SVG logo. */
 export function brandLogoSvg(className = 'brand-logo-svg') {
   return `<svg class="${className}" viewBox="0 0 64 64" fill="none" aria-hidden="true">
     <circle cx="27" cy="27" r="16" fill="#EFF6FF" stroke="#0F172A" stroke-width="4.2"/>
@@ -37,12 +38,14 @@ export function brandLogoSvg(className = 'brand-logo-svg') {
   </svg>`;
 }
 
+/** Renders a named inline SVG icon from the unified icon set. */
 export function iconSvg(name, className = 'icon') {
   if (name === 'brandLogo') return brandLogoSvg(className);
   const body = ICON_PATHS[name] || ICON_PATHS.clipboard;
   return `<svg class="${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 }
 
+/** Hydrates all `[data-icon]` placeholder elements under a root node. */
 export function hydrateSvgIcons(root = document) {
   root.querySelectorAll('[data-icon]').forEach((el) => {
     const name = el.dataset.icon;

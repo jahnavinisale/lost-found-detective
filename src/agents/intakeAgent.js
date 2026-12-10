@@ -72,6 +72,11 @@ function buildFallbackProfile({ description, descriptionEn, location, eventTime,
   };
 }
 
+/**
+ * Profiles a new report for urgency, high-value privacy, sensitive media, and English translation.
+ * @param {object} params
+ * @returns {Promise<object>}
+ */
 async function analyzeItem({
   type,
   description,

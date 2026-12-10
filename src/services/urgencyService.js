@@ -87,6 +87,11 @@ const SENSITIVE_TEXT_RULES = [
   },
 ];
 
+/**
+ * Detects whether report text describes an urgent item category (ID card, medicine, keys).
+ * @param {...string} texts
+ * @returns {{ isUrgent: boolean, urgencyCategory: string|null }}
+ */
 function detectUrgency(...texts) {
   const combined = texts.filter(Boolean).join(' ');
   for (const rule of URGENT_RULES) {
@@ -97,6 +102,11 @@ function detectUrgency(...texts) {
   return { isUrgent: false, urgencyCategory: null };
 }
 
+/**
+ * Performs rule-based detection of sensitive documents/PII in uploaded report metadata.
+ * @param {{ hasImage: boolean, description?: string, descriptionEn?: string, originalFilename?: string }} input
+ * @returns {{ detected: boolean, types: string[], warning: string }}
+ */
 function detectSensitiveFallback({ hasImage, description = '', descriptionEn = '', originalFilename = '' }) {
   if (!hasImage) {
     return { detected: false, types: [], warning: '' };

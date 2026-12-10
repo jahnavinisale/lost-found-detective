@@ -1,4 +1,10 @@
+const { createHttpError } = require('../utils/httpError');
+
 const ID_PATTERN = /^[a-zA-Z0-9_-]{4,64}$/;
+const DEFAULT_RATE_WINDOW_MS = 60 * 1000;
+const DEFAULT_RATE_LIMIT_MAX = 120;
+const MAX_RATE_LIMIT_BUCKETS = 2000;
+const MS_PER_SECOND = 1000;
 
 const CSP_POLICY = [
   "default-src 'self'",
@@ -13,6 +19,12 @@ const CSP_POLICY = [
   "form-action 'self'",
 ].join('; ');
 
+/**
+ * Applies defensive HTTP security headers on every response.
+ * @param {import('express').Request} _req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ */
 function securityHeaders(_req, res, next) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
@@ -23,9 +35,14 @@ function securityHeaders(_req, res, next) {
   next();
 }
 
+/**
+ * Creates an in-memory per-IP fixed-window rate limiter middleware.
+ * @param {{ windowMs?: number, max?: number, message?: string }} [options]
+ * @returns {Function}
+ */
 function createRateLimiter({
-  windowMs = 60 * 1000,
-  max = 120,
+  windowMs = DEFAULT_RATE_WINDOW_MS,
+  max = DEFAULT_RATE_LIMIT_MAX,
   message = 'Too many requests. Please wait a moment and try again.',
 } = {}) {
   const buckets = new Map();
@@ -36,7 +53,7 @@ function createRateLimiter({
 
     let entry = buckets.get(key);
     if (!entry || now >= entry.resetAt) {
-      if (buckets.size > 2000) {
+      if (buckets.size > MAX_RATE_LIMIT_BUCKETS) {
         for (const [k, v] of buckets.entries()) {
           if (now >= v.resetAt) buckets.delete(k);
         }
@@ -51,7 +68,7 @@ function createRateLimiter({
     res.setHeader('RateLimit-Remaining', String(remaining));
 
     if (entry.count > max) {
-      const retryAfterSec = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+      const retryAfterSec = Math.max(1, Math.ceil((entry.resetAt - now) / MS_PER_SECOND));
       res.setHeader('Retry-After', String(retryAfterSec));
       return res.status(429).json({ error: message });
     }
@@ -63,30 +80,40 @@ function createRateLimiter({
   return middleware;
 }
 
+/**
+ * Strips non-printable ASCII control characters and trims surrounding whitespace.
+ * @param {*} value
+ * @returns {string}
+ */
 function stripControlChars(value) {
   return String(value ?? '').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '').trim();
 }
 
+/**
+ * Validates that an identifier matches safe alphanumeric/dash/underscore format.
+ * @param {string} id
+ * @returns {boolean}
+ */
 function isValidEntityId(id) {
   return ID_PATTERN.test(String(id || ''));
 }
 
-function createValidationError(message) {
-  const err = new Error(message);
-  err.status = 400;
-  return err;
-}
-
+/**
+ * Validates a string field against required, minLength, and maxLength rules.
+ * @param {*} value
+ * @param {{ label: string, required?: boolean, minLength?: number, maxLength?: number }} rules
+ * @returns {string}
+ */
 function validateTextField(value, { label, required = false, minLength = 0, maxLength = 500 }) {
   const cleaned = stripControlChars(value);
   if (required && !cleaned) {
-    throw createValidationError(`${label} is required.`);
+    throw createHttpError(400, `${label} is required.`);
   }
   if (cleaned && minLength > 0 && cleaned.length < minLength) {
-    throw createValidationError(`${label} must be at least ${minLength} characters.`);
+    throw createHttpError(400, `${label} must be at least ${minLength} characters.`);
   }
   if (cleaned.length > maxLength) {
-    throw createValidationError(`${label} cannot exceed ${maxLength} characters.`);
+    throw createHttpError(400, `${label} cannot exceed ${maxLength} characters.`);
   }
   return cleaned;
 }
@@ -97,5 +124,4 @@ module.exports = {
   stripControlChars,
   isValidEntityId,
   validateTextField,
-  createValidationError,
 };

@@ -3,6 +3,7 @@ import { t } from './i18n.js';
 const ITEM_TYPES = ['key', 'wallet', 'phone', 'bag'];
 const GAME_DURATION_SECONDS = 30;
 
+/** Creates the optional post-recovery Celebration Catch mini-game controller. */
 export function createVictoryGameController() {
   const modal = document.getElementById('victoryGameModal');
   const backdrop = document.getElementById('victoryGameBackdrop');

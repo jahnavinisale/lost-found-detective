@@ -8,8 +8,14 @@ const SUPPORTED_LANGUAGES = {
   te: 'Telugu',
 };
 
+const MAX_TRANSLATION_CACHE_SIZE = 200;
 const translationCache = new Map();
 
+/**
+ * Normalizes a language code to a supported locale key (`en` fallback).
+ * @param {string} lang
+ * @returns {string}
+ */
 function normalizeLang(lang) {
   const code = String(lang || 'en').trim().toLowerCase();
   return SUPPORTED_LANGUAGES[code] ? code : 'en';
@@ -92,7 +98,7 @@ Return valid JSON: { "translations": ["..."] } with the exact same length and or
     entries.forEach((orig, idx) => {
       map.set(orig, String(translatedList[idx] || orig));
     });
-    if (translationCache.size > 200) {
+    if (translationCache.size > MAX_TRANSLATION_CACHE_SIZE) {
       translationCache.clear();
     }
     translationCache.set(cacheKey, map);

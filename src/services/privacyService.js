@@ -108,6 +108,11 @@ const ID_NUMBER_PATTERNS = [
   /\b(?:\d[\s\-]?){13,19}\b/g,
 ];
 
+/**
+ * Detects high-value categories (gold, jewellery, cash, electronics, documents) from text.
+ * @param {...string} texts
+ * @returns {{ isHighValue: boolean, highValueCategory: string|null, highValueLabel: string|null }}
+ */
 function detectHighValue(...texts) {
   const combined = texts.filter(Boolean).join(' ');
   for (const rule of HIGH_VALUE_RULES) {
@@ -126,6 +131,11 @@ function detectHighValue(...texts) {
   };
 }
 
+/**
+ * Returns the human-readable label for a high-value category key.
+ * @param {string} category
+ * @returns {string}
+ */
 function getCategoryLabel(category) {
   return CATEGORY_LABELS[category] || 'High-Value Item';
 }

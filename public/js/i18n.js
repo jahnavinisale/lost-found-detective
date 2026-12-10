@@ -13,14 +13,17 @@ let currentLang = SUPPORTED_LANGS.includes(localStorage.getItem(LANG_STORAGE_KEY
   ? localStorage.getItem(LANG_STORAGE_KEY)
   : 'en';
 
+/** Returns the active ISO language code (`en`, `kn`, `hi`, `ta`, or `te`). */
 export function getLanguage() {
   return currentLang;
 }
 
+/** Returns the BCP-47 speech recognition locale for the active language. */
 export function getSpeechLocale() {
   return SPEECH_LOCALES[currentLang] || 'en-US';
 }
 
+/** Loads and applies a UI translation bundle for the requested language. */
 export async function loadLanguage(lang) {
   const target = SUPPORTED_LANGS.includes(lang) ? lang : 'en';
   if (!bundles.en) {
@@ -37,6 +40,7 @@ export async function loadLanguage(lang) {
   return target;
 }
 
+/** Looks up a translated UI string and interpolates `{key}` variables. */
 export function t(key, vars = {}) {
   const active = bundles[currentLang] || {};
   const fallback = bundles.en || {};
@@ -47,6 +51,7 @@ export function t(key, vars = {}) {
   return text;
 }
 
+/** Updates static DOM elements annotated with `data-i18n*` attributes. */
 export function applyStaticTranslations() {
   document.documentElement.lang = currentLang;
 

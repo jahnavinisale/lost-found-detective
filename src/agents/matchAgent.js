@@ -1,5 +1,28 @@
 const geminiService = require('../services/geminiService');
 
+const MIN_MATCH_SCORE = 25;
+const MAX_MATCH_RESULTS = 5;
+const MAX_AI_CANDIDATES = 12;
+const MAX_AI_CANDIDATE_IMAGES = 5;
+const HIGH_CONFIDENCE_SCORE = 70;
+const MEDIUM_CONFIDENCE_SCORE = 45;
+const RECENT_TIME_HOURS = 48;
+const WEEK_TIME_HOURS = 168;
+const TIME_RECENT_POINTS = 20;
+const TIME_WEEK_POINTS = 12;
+const TIME_UNKNOWN_POINTS = 5;
+const MAX_TEXT_POINTS = 45;
+const TEXT_HIT_POINTS = 15;
+const MAX_LOC_POINTS = 25;
+const LOC_HIT_POINTS = 13;
+const IMAGE_BOTH_POINTS = 10;
+
+function scoreToConfidenceLabel(score) {
+  if (score >= HIGH_CONFIDENCE_SCORE) return 'High';
+  if (score >= MEDIUM_CONFIDENCE_SCORE) return 'Medium';
+  return 'Low';
+}
+
 const SYSTEM_PROMPT = `You are the Matcher Agent for "Lost & Found Detective".
 Compare ONE source report against opposite-type candidate reports (lost vs found).
 Use the English translated descriptions/locations (plus original text if needed) and evaluate EACH candidate across FOUR signals:
@@ -64,22 +87,22 @@ function computeTimeSignal(sourceItem, candidate) {
   const srcDate = new Date(sourceItem.eventTime);
   const candDate = new Date(candidate.eventTime);
   if (Number.isNaN(srcDate.getTime()) || Number.isNaN(candDate.getTime())) {
-    return { points: 5, reason: 'Time: timestamps provided but could not be compared precisely.' };
+    return { points: TIME_UNKNOWN_POINTS, reason: 'Time: timestamps provided but could not be compared precisely.' };
   }
 
   const lostTime = sourceItem.type === 'lost' ? srcDate : candDate;
   const foundTime = sourceItem.type === 'found' ? srcDate : candDate;
   const diffHours = (foundTime - lostTime) / (1000 * 60 * 60);
 
-  if (diffHours >= -1 && diffHours <= 48) {
+  if (diffHours >= -1 && diffHours <= RECENT_TIME_HOURS) {
     return {
-      points: 20,
+      points: TIME_RECENT_POINTS,
       reason: `Time: found time aligns within ${Math.max(0, Math.round(diffHours))}h of lost time.`,
     };
   }
-  if (diffHours > 48 && diffHours <= 168) {
+  if (diffHours > RECENT_TIME_HOURS && diffHours <= WEEK_TIME_HOURS) {
     return {
-      points: 12,
+      points: TIME_WEEK_POINTS,
       reason: `Time: found ${Math.round(diffHours / 24)} day(s) after lost report.`,
     };
   }
@@ -100,11 +123,11 @@ function fallbackMatch(sourceItem, candidates) {
     .map((candidate) => {
       const candText = `${candidate.descriptionEn || candidate.description} ${candidate.description} ${candidate.aiProfile?.itemName || ''}`.toLowerCase();
       const textHits = [...srcTextWords].filter((w) => candText.includes(w));
-      const textPoints = Math.min(45, textHits.length * 15);
+      const textPoints = Math.min(MAX_TEXT_POINTS, textHits.length * TEXT_HIT_POINTS);
 
       const candLoc = `${candidate.locationEn || candidate.location} ${candidate.location}`.toLowerCase();
       const locHits = [...srcLocWords].filter((w) => candLoc.includes(w));
-      const locPoints = Math.min(25, locHits.length * 13);
+      const locPoints = Math.min(MAX_LOC_POINTS, locHits.length * LOC_HIT_POINTS);
 
       const timeSignal = computeTimeSignal(sourceItem, candidate);
 
@@ -112,7 +135,7 @@ function fallbackMatch(sourceItem, candidates) {
         (sourceItem.imageDiskPath || sourceItem.imageUrl) &&
         (candidate.imageDiskPath || candidate.imageUrl)
       );
-      const imagePoints = bothHaveImages ? 10 : 0;
+      const imagePoints = bothHaveImages ? IMAGE_BOTH_POINTS : 0;
       const imageReason = bothHaveImages
         ? 'Image: both reports include photos (configure GEMINI_API_KEY for visual comparison).'
         : 'Image: visual comparison skipped because at least one report lacks a photo.';
@@ -132,7 +155,7 @@ function fallbackMatch(sourceItem, candidates) {
       return {
         candidateId: candidate.id,
         score,
-        confidenceLabel: score >= 70 ? 'High' : score >= 45 ? 'Medium' : 'Low',
+        confidenceLabel: scoreToConfidenceLabel(score),
         reasons,
         reasoning: reasons.join(' '),
         matchingClues: [...textHits.slice(0, 3), ...locHits.slice(0, 2)],
@@ -140,11 +163,17 @@ function fallbackMatch(sourceItem, candidates) {
         aiAnalyzed: false,
       };
     })
-    .filter((m) => m.score >= 25)
+    .filter((m) => m.score >= MIN_MATCH_SCORE)
     .sort((a, b) => b.score - a.score)
-    .slice(0, 5);
+    .slice(0, MAX_MATCH_RESULTS);
 }
 
+/**
+ * Compares a source report against open opposite-type reports using Gemini AI or keyword fallback.
+ * @param {object} sourceItem
+ * @param {object[]} allRawItems
+ * @returns {Promise<{ matches: object[], candidatesChecked: number, aiAnalyzed: boolean, note?: string }>}
+ */
 async function findMatches(sourceItem, allRawItems) {
   const oppositeType = sourceItem.type === 'lost' ? 'found' : 'lost';
   const candidates = allRawItems.filter(
@@ -167,12 +196,12 @@ async function findMatches(sourceItem, allRawItems) {
     };
   }
 
-  const topCandidates = candidates.slice(0, 12);
+  const topCandidates = candidates.slice(0, MAX_AI_CANDIDATES);
   const images = [];
   if (sourceItem.imageDiskPath) {
     images.push({ label: `Source report ${sourceItem.id}`, path: sourceItem.imageDiskPath });
   }
-  for (const cand of topCandidates.slice(0, 5)) {
+  for (const cand of topCandidates.slice(0, MAX_AI_CANDIDATE_IMAGES)) {
     if (cand.imageDiskPath) {
       images.push({ label: `Candidate ${cand.id}`, path: cand.imageDiskPath });
     }
@@ -205,7 +234,7 @@ async function findMatches(sourceItem, allRawItems) {
           score,
           confidenceLabel: ['High', 'Medium', 'Low'].includes(m.confidenceLabel)
             ? m.confidenceLabel
-            : score >= 70 ? 'High' : score >= 45 ? 'Medium' : 'Low',
+            : scoreToConfidenceLabel(score),
           reasons,
           reasoning: String(m.reasoning || reasons.join(' ')),
           matchingClues: Array.isArray(m.matchingClues) ? m.matchingClues.map(String) : [],
@@ -214,7 +243,7 @@ async function findMatches(sourceItem, allRawItems) {
         };
       })
       .sort((a, b) => b.score - a.score)
-      .slice(0, 5);
+      .slice(0, MAX_MATCH_RESULTS);
 
     return { matches, candidatesChecked: topCandidates.length, aiAnalyzed: true };
   } catch (error) {

@@ -5,6 +5,8 @@ const config = require('../config');
 const privacyService = require('./privacyService');
 
 const MAX_VERIFICATION_ATTEMPTS = 3;
+const MAX_ACTIVITY_LOG_ENTRIES = 200;
+const ENTITY_ID_RANDOM_BYTES = 6;
 
 const DEFAULT_STORE = {
   items: [],
@@ -166,7 +168,7 @@ function toPublicClaim(claim) {
 }
 
 function generateId(prefix) {
-  return `${prefix}_${crypto.randomBytes(6).toString('hex')}`;
+  return `${prefix}_${crypto.randomBytes(ENTITY_ID_RANDOM_BYTES).toString('hex')}`;
 }
 
 function sortPublicItems(items) {
@@ -390,8 +392,8 @@ async function addActivity(activityData) {
     ...activityData,
   };
   store.activityLog.push(entry);
-  if (store.activityLog.length > 200) {
-    store.activityLog = store.activityLog.slice(-200);
+  if (store.activityLog.length > MAX_ACTIVITY_LOG_ENTRIES) {
+    store.activityLog = store.activityLog.slice(-MAX_ACTIVITY_LOG_ENTRIES);
   }
   await writeStore(store);
   return entry;

@@ -1,5 +1,8 @@
+const DEFAULT_TIMEOUT_MS = 25000;
+const UPLOAD_TIMEOUT_MS = 35000;
+
 async function requestJson(url, options = {}) {
-  const timeoutMs = options.timeoutMs || 25000;
+  const timeoutMs = options.timeoutMs || DEFAULT_TIMEOUT_MS;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -28,10 +31,20 @@ async function requestJson(url, options = {}) {
   }
 }
 
+function postJson(url, payload) {
+  return requestJson(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Fetches server health status and case counters. */
 export function fetchHealth() {
   return requestJson('/api/health');
 }
 
+/** Fetches filtered public case items localized for the viewer. */
 export function fetchItems({ type = 'all', q = '', lang = 'en' } = {}) {
   const params = new URLSearchParams();
   if (type === 'lost' || type === 'found') {
@@ -49,80 +62,63 @@ export function fetchItems({ type = 'all', q = '', lang = 'en' } = {}) {
   return requestJson(`/api/items${query ? `?${query}` : ''}`);
 }
 
+/** Fetches public detail and visible match leads for a single case item. */
 export function fetchItemDetail(id, lang = 'en') {
   const params = new URLSearchParams();
   if (lang) params.set('lang', lang);
   return requestJson(`/api/items/${encodeURIComponent(id)}?${params.toString()}`);
 }
 
+/** Submits a new lost or found report multipart form. */
 export function createItem(formData) {
   return requestJson('/api/items', {
     method: 'POST',
     body: formData,
-    timeoutMs: 35000,
+    timeoutMs: UPLOAD_TIMEOUT_MS,
   });
 }
 
+/** Re-runs Matcher investigation for a report. */
 export function runInvestigation(id, lang = 'en') {
   return requestJson(`/api/items/${encodeURIComponent(id)}/investigate?lang=${encodeURIComponent(lang)}`, {
     method: 'POST',
   });
 }
 
-export function updateItemStatus(id, status, reporterToken) {
-  return requestJson(`/api/items/${encodeURIComponent(id)}/status`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ status, reporterToken }),
-  });
-}
-
+/** Marks an item as returned and closes the case. */
 export function markItemReturned(id, { reporterToken, returnNote = '' }) {
-  return requestJson(`/api/items/${encodeURIComponent(id)}/return`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ reporterToken, returnNote }),
-  });
+  return postJson(`/api/items/${encodeURIComponent(id)}/return`, { reporterToken, returnNote });
 }
 
+/** Fetches public claim summaries and attempt counts for a found item. */
 export function fetchClaims(id) {
   return requestJson(`/api/items/${encodeURIComponent(id)}/claims`);
 }
 
+/** Starts a 3-question ownership verification challenge on a found item. */
 export function startVerification(id, claimantName, claimantContact = '') {
-  return requestJson(`/api/items/${encodeURIComponent(id)}/claims/start`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ claimantName, claimantContact }),
-  });
+  return postJson(`/api/items/${encodeURIComponent(id)}/claims/start`, { claimantName, claimantContact });
 }
 
+/** Submits answers and optional proof for an active verification challenge. */
 export function submitVerificationAnswers(id, claimId, { answers, proofNote = '', proofFile = null }) {
+  const url = `/api/items/${encodeURIComponent(id)}/claims/${encodeURIComponent(claimId)}/answer`;
   if (proofFile || proofNote) {
     const fd = new FormData();
     fd.append('answers', JSON.stringify(answers));
     if (proofNote) fd.append('proofNote', proofNote);
     if (proofFile) fd.append('proofFile', proofFile);
-    return requestJson(`/api/items/${encodeURIComponent(id)}/claims/${encodeURIComponent(claimId)}/answer`, {
-      method: 'POST',
-      body: fd,
-    });
+    return requestJson(url, { method: 'POST', body: fd });
   }
-  return requestJson(`/api/items/${encodeURIComponent(id)}/claims/${encodeURIComponent(claimId)}/answer`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ answers }),
-  });
+  return postJson(url, { answers });
 }
 
+/** Records Security Desk in-person verification approval. */
 export function completeInPersonVerification(id, claimId, payload) {
-  return requestJson(`/api/items/${encodeURIComponent(id)}/claims/${encodeURIComponent(claimId)}/in-person-verify`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+  return postJson(`/api/items/${encodeURIComponent(id)}/claims/${encodeURIComponent(claimId)}/in-person-verify`, payload);
 }
 
+/** Records explicit contact-sharing consent using the participant's secret access token. */
 export function agreeToShareContact(id, claimId, { accessToken, contactDetails = '' }) {
   return requestJson(`/api/items/${encodeURIComponent(id)}/claims/${encodeURIComponent(claimId)}/contact-consent`, {
     method: 'POST',
@@ -134,6 +130,7 @@ export function agreeToShareContact(id, claimId, { accessToken, contactDetails =
   });
 }
 
+/** Retrieves unlocked finder/owner contacts when both parties have consented. */
 export function fetchUnlockedContacts(id, claimId, accessToken) {
   return requestJson(`/api/items/${encodeURIComponent(id)}/claims/${encodeURIComponent(claimId)}/contact`, {
     headers: {
@@ -142,30 +139,31 @@ export function fetchUnlockedContacts(id, claimId, accessToken) {
   });
 }
 
+/** Redeems a one-time handover code to close a verified case. */
 export function redeemHandoverCode(id, handoverCode) {
-  return requestJson(`/api/items/${encodeURIComponent(id)}/handover/redeem`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ handoverCode }),
-  });
+  return postJson(`/api/items/${encodeURIComponent(id)}/handover/redeem`, { handoverCode });
 }
 
+/** Fetches in-app notifications and unread count. */
 export function fetchNotifications() {
   return requestJson('/api/notifications');
 }
 
+/** Marks a single notification as read. */
 export function markNotificationRead(id) {
   return requestJson(`/api/notifications/${encodeURIComponent(id)}/read`, {
     method: 'PATCH',
   });
 }
 
+/** Marks all notifications as read. */
 export function markAllNotificationsRead() {
   return requestJson('/api/notifications/read-all', {
     method: 'POST',
   });
 }
 
+/** Fetches agent activity logs filtered by agent or item ID. */
 export function fetchActivities(agent = 'all', itemId = '') {
   const params = new URLSearchParams();
   if (agent && agent !== 'all') {
@@ -178,10 +176,7 @@ export function fetchActivities(agent = 'all', itemId = '') {
   return requestJson(`/api/activity${query ? `?${query}` : ''}`);
 }
 
+/** Fetches only the reports matching browser-saved reporter access tokens. */
 export function fetchMyCases({ tokens = {}, lang = 'en' } = {}) {
-  return requestJson('/api/items/my-cases', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tokens, lang }),
-  });
+  return postJson('/api/items/my-cases', { tokens, lang });
 }

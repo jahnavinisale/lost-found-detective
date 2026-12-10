@@ -1,37 +1,18 @@
 const crypto = require('crypto');
 const storageService = require('../services/storageService');
 const privacyService = require('../services/privacyService');
+const { createHttpError } = require('../utils/httpError');
 const matchAgent = require('./matchAgent');
 const verifyAgent = require('./verifyAgent');
 const notifierAgent = require('./notifierAgent');
+const { logAgentAction, getSafeLabel } = require('./agentLogger');
+const handoverCoordinator = require('./handoverCoordinator');
 
-const SAFETY_TIP = 'Safety tip: Meet in a public place or campus security desk, and never pay money to get an item back.';
-
-const DESK_LABELS = {
-  police_station: 'Police Station',
-  campus_security: 'Campus Security Desk',
-};
-
-async function log(agent, action, details, itemId = null, status = 'info') {
-  return storageService.addActivity({
-    agent,
-    action: privacyService.redactIdNumbers(action),
-    details: privacyService.redactIdNumbers(details),
-    itemId,
-    status,
-  });
-}
-
-function getSafeLabel(item) {
-  if (item.privacyProtected) {
-    return `Protected ${privacyService.getCategoryLabel(item.highValueCategory)} (${item.broadArea || 'General area'})`;
-  }
-  return item.aiProfile?.itemName || item.id;
-}
+const CLAIM_TOKEN_BYTES = 12;
 
 async function runMatcherAndNotify(rawItem, triggerLabel) {
   const safeLabel = getSafeLabel(rawItem);
-  await log(
+  await logAgentAction(
     'Orchestrator',
     `Dispatching Matcher (${triggerLabel})`,
     `Comparing ${rawItem.type} report "${safeLabel}" against opposite-type reports.`,
@@ -52,7 +33,7 @@ async function runMatcherAndNotify(rawItem, triggerLabel) {
     matchResult.matches.some((m) => allRawItems.find((i) => i.id === m.candidateId)?.privacyProtected)
   );
 
-  await log(
+  await logAgentAction(
     'Matcher',
     `Checked ${matchResult.candidatesChecked} opposite-type report(s)`,
     matchResult.matches.length
@@ -71,7 +52,7 @@ async function runMatcherAndNotify(rawItem, triggerLabel) {
       matches: matchResult.matches,
       allItems: allRawItems,
     });
-    await log(
+    await logAgentAction(
       'Notifier',
       'Created match notification',
       anyProtected
@@ -91,13 +72,18 @@ async function runMatcherAndNotify(rawItem, triggerLabel) {
   };
 }
 
+/**
+ * Logs intake metadata, triggers priority/privacy notifications, and dispatches matching.
+ * @param {object} rawItem
+ * @returns {Promise<object>}
+ */
 async function handleNewReport(rawItem) {
   const safeLabel = getSafeLabel(rawItem);
   const langTag = rawItem.sourceLanguage && rawItem.sourceLanguage !== 'en'
     ? ` (translated ${rawItem.sourceLanguage} -> en for matching)`
     : '';
 
-  await log(
+  await logAgentAction(
     'Intake',
     `Profiled new ${rawItem.type} report${rawItem.privacyProtected ? ' [PRIVACY-PROTECTED]' : ''}${rawItem.isUrgent ? ' [URGENT]' : ''}`,
     rawItem.privacyProtected
@@ -109,7 +95,7 @@ async function handleNewReport(rawItem) {
 
   if (rawItem.isUrgent) {
     await notifierAgent.notifyUrgentReport({ sourceItem: rawItem });
-    await log(
+    await logAgentAction(
       'Notifier',
       'Flagged urgent item alert',
       `Marked "${safeLabel}" as urgent (${rawItem.urgencyCategory}).`,
@@ -120,7 +106,7 @@ async function handleNewReport(rawItem) {
 
   if (rawItem.sensitiveImageDetected && !rawItem.privacyProtected) {
     await notifierAgent.notifySensitiveImage({ sourceItem: rawItem });
-    await log(
+    await logAgentAction(
       'Notifier',
       'Hid sensitive photo preview',
       `Detected ${(rawItem.sensitiveImageTypes || []).join(', ')} in uploaded image and hid public preview.`,
@@ -132,19 +118,32 @@ async function handleNewReport(rawItem) {
   return runMatcherAndNotify(rawItem, 'new report');
 }
 
+/**
+ * Re-runs the Matcher agent on an existing report.
+ * @param {object} rawItem
+ * @returns {Promise<object>}
+ */
 async function handleInvestigate(rawItem) {
   return runMatcherAndNotify(rawItem, 'manual investigation');
 }
 
+/**
+ * Starts a 3-question ownership verification challenge while enforcing the 3-attempt limit.
+ * @param {object} rawItem
+ * @param {string} claimantName
+ * @param {string} [claimantContact]
+ * @returns {Promise<object>}
+ */
 async function startVerification(rawItem, claimantName, claimantContact = '') {
   const stats = await storageService.getAttemptStatsForItem(rawItem.id);
   if (stats.locked) {
-    const err = new Error('Maximum 3 verification attempts reached for this item. Please visit a Police Station or Campus Security Desk in person.');
-    err.status = 429;
-    throw err;
+    throw createHttpError(
+      429,
+      'Maximum 3 verification attempts reached for this item. Please visit a Police Station or Campus Security Desk in person.'
+    );
   }
 
-  await log(
+  await logAgentAction(
     'Orchestrator',
     `Starting verification attempt ${stats.attemptsUsed + 1}/${stats.maxAttempts}`,
     `Invoking Verifier to generate 3 challenge questions for ${claimantName}.`,
@@ -153,7 +152,7 @@ async function startVerification(rawItem, claimantName, claimantContact = '') {
   );
 
   const { questions, aiAnalyzed } = await verifyAgent.generateQuestions(rawItem);
-  const claimAccessToken = crypto.randomBytes(12).toString('hex');
+  const claimAccessToken = crypto.randomBytes(CLAIM_TOKEN_BYTES).toString('hex');
 
   const claim = await storageService.createClaim({
     itemId: rawItem.id,
@@ -180,7 +179,7 @@ async function startVerification(rawItem, claimantName, claimantContact = '') {
     aiAnalyzed,
   });
 
-  await log(
+  await logAgentAction(
     'Verifier',
     'Issued 3 verification questions',
     `Generated 3 non-leaking questions for ${claimantName} (${aiAnalyzed ? 'Gemini AI' : 'fallback'}).`,
@@ -196,11 +195,24 @@ async function startVerification(rawItem, claimantName, claimantContact = '') {
   };
 }
 
-async function submitVerificationAnswers(rawItem, rawClaim, answers, { proofFileDiskPath = null, proofFileUrl = null, proofNote = '' } = {}) {
+/**
+ * Scores claimant verification answers, persists proof metadata, and dispatches outcome alerts.
+ * @param {object} rawItem
+ * @param {object} rawClaim
+ * @param {string[]} answers
+ * @param {{ proofFileDiskPath?: string|null, proofFileUrl?: string|null, proofNote?: string }} [proofOptions]
+ * @returns {Promise<object>}
+ */
+async function submitVerificationAnswers(
+  rawItem,
+  rawClaim,
+  answers,
+  { proofFileDiskPath = null, proofFileUrl = null, proofNote = '' } = {}
+) {
   const cleanAnswers = answers.map((a) => privacyService.redactIdNumbers(a));
   const cleanProofNote = privacyService.redactIdNumbers(proofNote);
 
-  await log(
+  await logAgentAction(
     'Orchestrator',
     `Evaluating verification answers (Attempt ${rawClaim.attemptNumber || 1}/${storageService.MAX_VERIFICATION_ATTEMPTS})`,
     `Passing 3 answers${proofFileDiskPath || cleanProofNote ? ' + ownership proof' : ''} from ${rawClaim.claimantName} to Verifier.`,
@@ -216,7 +228,7 @@ async function submitVerificationAnswers(rawItem, rawClaim, answers, { proofFile
   const isProtectedPass = Boolean(rawItem.privacyProtected && evaluation.verdict === 'verified');
   const storedVerdict = isProtectedPass ? 'pending_in_person' : evaluation.verdict;
 
-  await log(
+  await logAgentAction(
     'Verifier',
     `Scored answers: ${evaluation.score}/100 (${storedVerdict})`,
     evaluation.feedback,
@@ -232,9 +244,7 @@ async function submitVerificationAnswers(rawItem, rawClaim, answers, { proofFile
   });
 
   if (isProtectedPass) {
-    await storageService.updateItem(rawItem.id, {
-      status: 'pending_in_person',
-    });
+    await storageService.updateItem(rawItem.id, { status: 'pending_in_person' });
   }
 
   const updatedClaim = await storageService.updateClaim(rawClaim.id, {
@@ -258,7 +268,7 @@ async function submitVerificationAnswers(rawItem, rawClaim, answers, { proofFile
     verifiedAt: new Date().toISOString(),
   });
 
-  await log(
+  await logAgentAction(
     'Notifier',
     isProtectedPass
       ? 'Set status to Pending in-person verification'
@@ -279,313 +289,15 @@ async function submitVerificationAnswers(rawItem, rawClaim, answers, { proofFile
   };
 }
 
-async function completeInPersonVerification(rawItem, rawClaim, { deskType, officerName = 'Duty Officer', ownershipProofChecked, idVerified, deskNotes = '' }) {
-  if (!DESK_LABELS[deskType]) {
-    const err = new Error('Desk type must be "police_station" or "campus_security".');
-    err.status = 400;
-    throw err;
-  }
-  if (ownershipProofChecked !== true || idVerified !== true) {
-    const err = new Error('Both ownership proof and government ID must be checked in person.');
-    err.status = 400;
-    throw err;
-  }
-  if (rawClaim.verdict !== 'pending_in_person' && rawClaim.inPersonStatus !== 'pending_desk_check') {
-    const err = new Error('This claim is not awaiting in-person verification.');
-    err.status = 409;
-    throw err;
-  }
-
-  const deskLabel = DESK_LABELS[deskType];
-  const cleanNotes = privacyService.redactIdNumbers(deskNotes);
-  const cleanOfficer = privacyService.redactIdNumbers(officerName) || 'Duty Officer';
-
-  const { notification, handoverCode } = await notifierAgent.notifyInPersonVerified({
-    foundItem: rawItem,
-    claim: rawClaim,
-    deskLabel,
-  });
-
-  const updatedClaim = await storageService.updateClaim(rawClaim.id, {
-    verdict: 'verified',
-    inPersonStatus: 'verified',
-    inPersonVerified: true,
-    inPersonDesk: deskType,
-    inPersonDeskLabel: deskLabel,
-    inPersonOfficer: cleanOfficer,
-    inPersonNotes: cleanNotes,
-    inPersonVerifiedAt: new Date().toISOString(),
-    handoverCode,
-    handoverCodeUsed: false,
-  });
-
-  const updatedItem = await storageService.updateItem(rawItem.id, {
-    status: 'in_person_verified',
-  });
-
-  await log(
-    'Orchestrator',
-    `Completed in-person verification at ${deskLabel}`,
-    `Checked ownership proof and ID (without storing ID numbers); cleared for one-time code handover.`,
-    rawItem.id,
-    'success'
-  );
-
-  await log(
-    'Notifier',
-    `Issued one-time handover code ${handoverCode}`,
-    notification.message,
-    rawItem.id,
-    'success'
-  );
-
-  return {
-    item: storageService.toPublicItem(updatedItem),
-    claim: storageService.toPublicClaim(updatedClaim),
-    handoverCode,
-    notification,
-  };
-}
-
-async function redeemHandoverCode(rawItem, code) {
-  if (rawItem.status === 'returned') {
-    const err = new Error('This case is already marked as returned and closed.');
-    err.status = 409;
-    throw err;
-  }
-  const normalizedCode = String(code || '').trim().toUpperCase();
-  const claims = await storageService.getRawClaimsByItemId(rawItem.id);
-  const matchingClaim = claims.find(
-    (c) => c.handoverCode && c.handoverCode.toUpperCase() === normalizedCode
-  );
-
-  if (!matchingClaim) {
-    const err = new Error('Invalid handover code for this item.');
-    err.status = 400;
-    throw err;
-  }
-
-  if (rawItem.privacyProtected && !matchingClaim.inPersonVerified) {
-    const err = new Error('In-person verification at a Police Station or Campus Security Desk is required before handover.');
-    err.status = 403;
-    throw err;
-  }
-
-  if (matchingClaim.handoverCodeUsed) {
-    const err = new Error('This one-time handover code has already been redeemed.');
-    err.status = 409;
-    throw err;
-  }
-
-  await storageService.updateClaim(matchingClaim.id, {
-    handoverCodeUsed: true,
-    redeemedAt: new Date().toISOString(),
-  });
-
-  const updatedItem = await storageService.updateItem(rawItem.id, {
-    status: 'resolved',
-  });
-
-  const purgedCount = await storageService.purgeProofFilesForItem(rawItem.id);
-  await storageService.markHandoverCodeUsedInNotifications(rawItem.id, matchingClaim.handoverCode);
-
-  const notification = await notifierAgent.notifyHandoverRedeemed({
-    foundItem: rawItem,
-    claimantName: matchingClaim.claimantName,
-    handoverCode: matchingClaim.handoverCode,
-  });
-
-  await log(
-    'Notifier',
-    `Redeemed one-time handover code ${matchingClaim.handoverCode}`,
-    `Confirmed handover to ${matchingClaim.claimantName}; case closed${purgedCount ? ` and deleted ${purgedCount} proof file(s)` : ''}.`,
-    rawItem.id,
-    'success'
-  );
-
-  return {
-    item: storageService.toPublicItem(updatedItem),
-    notification,
-    purgedProofCount: purgedCount,
-  };
-}
-
-async function markAsReturned(rawItem, { returnNote = '' } = {}) {
-  if (rawItem.status === 'returned') {
-    const err = new Error('This case is already marked as returned and closed.');
-    err.status = 409;
-    throw err;
-  }
-
-  const cleanNote = privacyService.redactIdNumbers(returnNote);
-  const updatedItem = await storageService.updateItem(rawItem.id, {
-    status: 'returned',
-    returnedAt: new Date().toISOString(),
-    returnNote: cleanNote,
-  });
-
-  const purgedCount = await storageService.purgeProofFilesForItem(rawItem.id);
-
-  await log(
-    'Orchestrator',
-    'Marked item as returned & closed case',
-    `Closed case "${getSafeLabel(rawItem)}".${purgedCount ? ` Deleted ${purgedCount} uploaded proof file(s).` : ''}`,
-    rawItem.id,
-    'success'
-  );
-
-  const notification = await notifierAgent.notifyCaseReturned({
-    item: updatedItem,
-    returnNote: cleanNote,
-  });
-
-  await log(
-    'Notifier',
-    'Sent return confirmation notification',
-    notification.message,
-    rawItem.id,
-    'success'
-  );
-
-  return {
-    item: storageService.toPublicItem(updatedItem),
-    notification,
-    purgedProofCount: purgedCount,
-  };
-}
-
-function resolveParticipantRole(rawItem, rawClaim, accessToken) {
-  const token = String(accessToken || '').trim();
-  if (!token) return null;
-  if (rawItem.reporterToken && token === rawItem.reporterToken) return 'finder';
-  if (rawClaim.claimAccessToken && token === rawClaim.claimAccessToken) return 'owner';
-  return null;
-}
-
-function assertContactEligible(rawItem, rawClaim) {
-  if (rawItem.privacyProtected) {
-    if (!rawClaim.inPersonVerified || rawClaim.verdict !== 'verified') {
-      const err = new Error(
-        'For high-value items, contact exchange unlocks only after the desk confirms in-person verification.'
-      );
-      err.status = 403;
-      throw err;
-    }
-    return;
-  }
-  if (rawClaim.verdict !== 'verified') {
-    const err = new Error('Claimant must pass verification before sharing contact details.');
-    err.status = 403;
-    throw err;
-  }
-}
-
-async function agreeToShareContact(rawItem, rawClaim, { accessToken, contactDetails = '' }) {
-  const role = resolveParticipantRole(rawItem, rawClaim, accessToken);
-  if (!role) {
-    const err = new Error('Valid secret access token for this finder or owner is required.');
-    err.status = 403;
-    throw err;
-  }
-
-  assertContactEligible(rawItem, rawClaim);
-
-  const cleanContact = String(contactDetails || '').trim();
-  let latestItem = rawItem;
-  if (role === 'finder' && cleanContact) {
-    latestItem = await storageService.updateItem(rawItem.id, { contactDetails: cleanContact });
-  }
-
-  const patch = role === 'finder'
-    ? { finderConsent: true }
-    : {
-      ownerConsent: true,
-      ...(cleanContact ? { claimantContact: cleanContact } : {}),
-    };
-
-  const updatedClaim = await storageService.updateClaim(rawClaim.id, patch);
-
-  await log(
-    'Orchestrator',
-    `${role === 'finder' ? 'Finder' : 'Owner'} agreed to share contact`,
-    'Recorded explicit contact-sharing consent (contact details kept private until mutual agreement).',
-    rawItem.id,
-    'info'
-  );
-
-  const unlocked = Boolean(updatedClaim.finderConsent && updatedClaim.ownerConsent);
-  let notification = null;
-  if (unlocked) {
-    notification = await notifierAgent.notifyContactUnlocked({
-      foundItem: latestItem,
-      claim: updatedClaim,
-    });
-    await log(
-      'Notifier',
-      'Unlocked mutual contact exchange',
-      'Both finder and owner consented; secure contact channel is now open for their access tokens only.',
-      rawItem.id,
-      'success'
-    );
-  }
-
-  return {
-    role,
-    unlocked,
-    finderConsent: Boolean(updatedClaim.finderConsent),
-    ownerConsent: Boolean(updatedClaim.ownerConsent),
-    safetyTip: SAFETY_TIP,
-    claim: storageService.toPublicClaim(updatedClaim),
-    notification,
-  };
-}
-
-async function getUnlockedContacts(rawItem, rawClaim, { accessToken }) {
-  const role = resolveParticipantRole(rawItem, rawClaim, accessToken);
-  if (!role) {
-    const err = new Error('Forbidden: secret access token does not match this report or claim.');
-    err.status = 403;
-    throw err;
-  }
-
-  assertContactEligible(rawItem, rawClaim);
-
-  const unlocked = Boolean(rawClaim.finderConsent && rawClaim.ownerConsent);
-  if (!unlocked) {
-    return {
-      unlocked: false,
-      role,
-      finderConsent: Boolean(rawClaim.finderConsent),
-      ownerConsent: Boolean(rawClaim.ownerConsent),
-      safetyTip: SAFETY_TIP,
-      contacts: null,
-    };
-  }
-
-  return {
-    unlocked: true,
-    role,
-    finderConsent: true,
-    ownerConsent: true,
-    safetyTip: SAFETY_TIP,
-    contacts: {
-      finderName: rawItem.reporterName || 'Finder',
-      finderContact: rawItem.contactDetails || 'No contact provided',
-      ownerName: rawClaim.claimantName || 'Owner',
-      ownerContact: rawClaim.claimantContact || 'No contact provided',
-    },
-  };
-}
-
 module.exports = {
-  SAFETY_TIP,
+  SAFETY_TIP: handoverCoordinator.SAFETY_TIP,
   handleNewReport,
   handleInvestigate,
   startVerification,
   submitVerificationAnswers,
-  completeInPersonVerification,
-  agreeToShareContact,
-  getUnlockedContacts,
-  redeemHandoverCode,
-  markAsReturned,
+  completeInPersonVerification: handoverCoordinator.completeInPersonVerification,
+  agreeToShareContact: handoverCoordinator.agreeToShareContact,
+  getUnlockedContacts: handoverCoordinator.getUnlockedContacts,
+  redeemHandoverCode: handoverCoordinator.redeemHandoverCode,
+  markAsReturned: handoverCoordinator.markAsReturned,
 };

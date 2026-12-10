@@ -4,58 +4,74 @@ const multer = require('multer');
 const config = require('./src/config');
 const storageService = require('./src/services/storageService');
 const { securityHeaders, createRateLimiter } = require('./src/middleware/securityMiddleware');
+const { createHttpError } = require('./src/utils/httpError');
 const healthRoutes = require('./src/routes/healthRoutes');
 const itemsRoutes = require('./src/routes/itemsRoutes');
 const claimsRoutes = require('./src/routes/claimsRoutes');
 const activityRoutes = require('./src/routes/activityRoutes');
 
+const JSON_BODY_LIMIT = '1mb';
+const DEFAULT_RATE_WINDOW_MS = 60 * 1000;
+const DEFAULT_API_RATE_LIMIT = 240;
+const DEFAULT_WRITE_RATE_LIMIT = 60;
+
+/**
+ * Protects `/uploads` by blocking `proof-*` files and hidden high-value/sensitive images.
+ */
+async function uploadPrivacyGuard(req, res, next) {
+  try {
+    const requested = decodeURIComponent(req.path || '').replace(/^\/+/, '');
+    if (!requested || path.basename(requested) !== requested || requested.includes('..')) {
+      return next(createHttpError(400, 'Invalid upload file path.'));
+    }
+    if (requested.startsWith('proof-')) {
+      return next(createHttpError(403, 'Ownership proof files are private.'));
+    }
+    const rawItems = await storageService.getAllRawItems();
+    const matchedItem = rawItems.find((item) => item.imageUrl === `/uploads/${requested}`);
+    if (matchedItem && (matchedItem.privacyProtected || matchedItem.sensitiveImageDetected)) {
+      return next(createHttpError(403, 'This image is hidden for privacy protection.'));
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * Builds and configures the Express application instance.
+ * @param {{ rateWindowMs?: number, apiRateLimitMax?: number, writeRateLimitMax?: number }} [options]
+ * @returns {import('express').Express}
+ */
 function createApp(options = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.use(securityHeaders);
 
+  const windowMs = options.rateWindowMs || DEFAULT_RATE_WINDOW_MS;
   const apiLimiter = createRateLimiter({
-    windowMs: options.rateWindowMs || 60 * 1000,
-    max: options.apiRateLimitMax || 240,
+    windowMs,
+    max: options.apiRateLimitMax || DEFAULT_API_RATE_LIMIT,
     message: 'Too many API requests. Please slow down and try again shortly.',
   });
 
   const writeLimiter = createRateLimiter({
-    windowMs: options.rateWindowMs || 60 * 1000,
-    max: options.writeRateLimitMax || 60,
+    windowMs,
+    max: options.writeRateLimitMax || DEFAULT_WRITE_RATE_LIMIT,
     message: 'Too many submissions or verification attempts. Please wait a minute and try again.',
   });
 
-  app.use(express.json({ limit: '1mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+  app.use(express.json({ limit: JSON_BODY_LIMIT }));
+  app.use(express.urlencoded({ extended: true, limit: JSON_BODY_LIMIT }));
 
   app.use(express.static(config.publicDir));
   app.get('/', (_req, res) => {
     res.sendFile(path.join(config.publicDir, 'index.html'));
   });
 
-  // Protect uploads: never serve proof files publicly, and never serve hidden high-value/sensitive images.
-  app.use('/uploads', async (req, res, next) => {
-    try {
-      const requested = decodeURIComponent(req.path || '').replace(/^\/+/, '');
-      if (!requested || path.basename(requested) !== requested || requested.includes('..')) {
-        return res.status(400).json({ error: 'Invalid upload file path.' });
-      }
-      if (requested.startsWith('proof-')) {
-        return res.status(403).json({ error: 'Ownership proof files are private.' });
-      }
-      const rawItems = await storageService.getAllRawItems();
-      const matchedItem = rawItems.find((item) => item.imageUrl === `/uploads/${requested}`);
-      if (matchedItem && (matchedItem.privacyProtected || matchedItem.sensitiveImageDetected)) {
-        return res.status(403).json({ error: 'This image is hidden for privacy protection.' });
-      }
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'private, no-store');
-      return next();
-    } catch (err) {
-      return next(err);
-    }
-  }, express.static(config.uploadsDir));
+  app.use('/uploads', uploadPrivacyGuard, express.static(config.uploadsDir));
 
   app.use('/api', apiLimiter);
   app.use('/api/items', (req, res, next) => {
@@ -78,8 +94,7 @@ function createApp(options = {}) {
       return res.status(400).json({ error: `Upload error: ${err.message}` });
     }
     if (err && err.message) {
-      const status = err.status || 400;
-      return res.status(status).json({ error: err.message });
+      return res.status(err.status || 400).json({ error: err.message });
     }
     return res.status(500).json({ error: 'Internal server error.' });
   });
@@ -91,9 +106,7 @@ const app = createApp();
 app.createApp = createApp;
 
 if (require.main === module && !config.isVercel) {
-  app.listen(config.port, () => {
-    console.log(`Lost & Found Detective listening on http://localhost:${config.port}`);
-  });
+  app.listen(config.port);
 }
 
 module.exports = app;

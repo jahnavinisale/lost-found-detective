@@ -14,6 +14,7 @@ function getSafeNotificationTitle(item) {
   return item.aiProfile?.itemName || item.descriptionEn || item.description.slice(0, 40);
 }
 
+/** Creates an urgent priority notification for high-priority items. */
 async function notifyUrgentReport({ sourceItem }) {
   if (!sourceItem.isUrgent) return null;
   const itemTitle = getSafeNotificationTitle(sourceItem);
@@ -27,6 +28,7 @@ async function notifyUrgentReport({ sourceItem }) {
   });
 }
 
+/** Creates a privacy notice notification when a photo contains sensitive PII. */
 async function notifySensitiveImage({ sourceItem }) {
   if (!sourceItem.sensitiveImageDetected) return null;
   const itemTitle = getSafeNotificationTitle(sourceItem);
@@ -40,6 +42,7 @@ async function notifySensitiveImage({ sourceItem }) {
   });
 }
 
+/** Creates an in-app notification summarizing top match leads safely. */
 async function notifyMatches({ sourceItem, matches, allItems }) {
   if (!matches || matches.length === 0) {
     return null;
@@ -75,6 +78,7 @@ async function notifyMatches({ sourceItem, matches, allItems }) {
   });
 }
 
+/** Creates a verification outcome notification and issues a handover code when eligible. */
 async function notifyVerification({ foundItem, claim, verdict, score }) {
   const itemTitle = getSafeNotificationTitle(foundItem);
 
@@ -118,6 +122,7 @@ async function notifyVerification({ foundItem, claim, verdict, score }) {
   return { notification, handoverCode: null };
 }
 
+/** Creates a notification and one-time handover code after desk verification passes. */
 async function notifyInPersonVerified({ foundItem, claim, deskLabel }) {
   const itemTitle = getSafeNotificationTitle(foundItem);
   const handoverCode = generateHandoverCode();
@@ -133,6 +138,7 @@ async function notifyInPersonVerified({ foundItem, claim, deskLabel }) {
   return { notification, handoverCode };
 }
 
+/** Creates a notification confirming one-time handover redemption. */
 async function notifyHandoverRedeemed({ foundItem, claimantName, handoverCode }) {
   const itemTitle = getSafeNotificationTitle(foundItem);
   return storageService.createNotification({
@@ -145,6 +151,7 @@ async function notifyHandoverRedeemed({ foundItem, claimantName, handoverCode })
   });
 }
 
+/** Creates a notification confirming that a case was marked as returned and closed. */
 async function notifyCaseReturned({ item, returnNote }) {
   const itemTitle = getSafeNotificationTitle(item);
   return storageService.createNotification({
@@ -157,6 +164,7 @@ async function notifyCaseReturned({ item, returnNote }) {
   });
 }
 
+/** Creates a notification when mutual contact sharing unlocks for a verified claim. */
 async function notifyContactUnlocked({ foundItem, claim }) {
   const itemTitle = getSafeNotificationTitle(foundItem);
   return storageService.createNotification({

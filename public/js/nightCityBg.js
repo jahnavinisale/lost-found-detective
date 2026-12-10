@@ -13,6 +13,7 @@ const HIDDEN_CLUES = [
   { icon: 'idCard', x: 64, y: 40 },
 ];
 
+/** Initializes the 4-layer animated background with visibility pause and reduced-motion support. */
 export function initNightCityBackground() {
   const root = document.getElementById('nightCityBg');
   const canvas = document.getElementById('clueConstellationCanvas');

@@ -9,10 +9,12 @@ const SpeechRecognitionCtor =
 let activeRecognition = null;
 let activeBtn = null;
 
+/** Returns true if browser Web Speech recognition is available. */
 export function isVoiceSupported() {
   return Boolean(SpeechRecognitionCtor);
 }
 
+/** Attaches voice dictation behavior to a microphone button and target input. */
 export function attachVoiceButton(buttonEl, targetInputEl, onStatusChange) {
   if (!buttonEl || !targetInputEl) return;
 

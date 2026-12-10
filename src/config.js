@@ -3,6 +3,11 @@ require('dotenv').config();
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 
+/**
+ * Resolves writable data and upload directories (using `/tmp` on Vercel).
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {{ isVercel: boolean, dataDir: string, dataFile: string, uploadsDir: string }}
+ */
 function resolvePaths(env = process.env) {
   const isVercel = Boolean(env.VERCEL);
   const dataDir = isVercel ? '/tmp/data' : path.join(ROOT_DIR, 'data');

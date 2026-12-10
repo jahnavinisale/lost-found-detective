@@ -2,6 +2,8 @@ const fs = require('fs/promises');
 const path = require('path');
 const config = require('../config');
 
+const GEMINI_TEMPERATURE = 0.2;
+
 const MIME_BY_EXT = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -10,6 +12,10 @@ const MIME_BY_EXT = {
   '.gif': 'image/gif',
 };
 
+/**
+ * Checks whether a real Gemini API key is configured.
+ * @returns {boolean}
+ */
 function isConfigured() {
   return Boolean(
     config.geminiApiKey &&
@@ -88,7 +94,7 @@ async function generateJson({ systemPrompt, userPrompt, imagePath = null, images
         },
       ],
       generationConfig: {
-        temperature: 0.2,
+        temperature: GEMINI_TEMPERATURE,
         responseMimeType: 'application/json',
       },
     }),

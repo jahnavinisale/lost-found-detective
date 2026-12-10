@@ -4,6 +4,11 @@ const path = require('path');
 const crypto = require('crypto');
 const multer = require('multer');
 const config = require('../config');
+const { createHttpError } = require('../utils/httpError');
+
+const HEADER_READ_BYTES = 16;
+const MAX_UPLOAD_FIELDS = 25;
+const UNIQUE_SUFFIX_BYTES = 6;
 
 if (!fs.existsSync(config.uploadsDir)) {
   fs.mkdirSync(config.uploadsDir, { recursive: true });
@@ -42,7 +47,7 @@ function makeStorage(prefix) {
     filename: (_req, file, cb) => {
       // Never trust user-supplied filename extensions; map strictly from validated MIME type.
       const ext = MIME_TO_EXT[file.mimetype] || '.bin';
-      const unique = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+      const unique = `${Date.now()}-${crypto.randomBytes(UNIQUE_SUFFIX_BYTES).toString('hex')}`;
       cb(null, `${prefix}-${unique}${ext}`);
     },
   });
@@ -88,16 +93,14 @@ async function verifyUploadedSignature(file) {
   let handle;
   try {
     handle = await fsPromises.open(file.path, 'r');
-    const buffer = Buffer.alloc(16);
-    const { bytesRead } = await handle.read(buffer, 0, 16, 0);
+    const buffer = Buffer.alloc(HEADER_READ_BYTES);
+    const { bytesRead } = await handle.read(buffer, 0, HEADER_READ_BYTES, 0);
     await handle.close();
     handle = null;
 
     if (!matchesMagicBytes(buffer.subarray(0, bytesRead), file.mimetype)) {
       await fsPromises.rm(file.path, { force: true }).catch(() => {});
-      const err = new Error('Uploaded file signature does not match an allowed format.');
-      err.status = 400;
-      throw err;
+      throw createHttpError(400, 'Uploaded file signature does not match an allowed format.');
     }
   } catch (err) {
     if (handle) {
@@ -105,12 +108,14 @@ async function verifyUploadedSignature(file) {
     }
     if (err.status) throw err;
     await fsPromises.rm(file.path, { force: true }).catch(() => {});
-    const wrapErr = new Error('Could not validate uploaded file.');
-    wrapErr.status = 400;
-    throw wrapErr;
+    throw createHttpError(400, 'Could not validate uploaded file.');
   }
 }
 
+/**
+ * Deletes a temporary uploaded file from disk when present.
+ * @param {{ path?: string } | null | undefined} file
+ */
 async function cleanupUploadedFile(file) {
   if (file && file.path) {
     await fsPromises.rm(file.path, { force: true }).catch(() => {});
@@ -119,12 +124,10 @@ async function cleanupUploadedFile(file) {
 
 const upload = multer({
   storage: makeStorage('item'),
-  limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 25 },
+  limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: MAX_UPLOAD_FIELDS },
   fileFilter: (_req, file, cb) => {
     if (!ALLOWED_IMAGE_TYPES.has(file.mimetype)) {
-      const err = new Error('Only JPEG, PNG, WEBP, and GIF images are allowed.');
-      err.status = 400;
-      cb(err);
+      cb(createHttpError(400, 'Only JPEG, PNG, WEBP, and GIF images are allowed.'));
       return;
     }
     cb(null, true);
@@ -133,12 +136,10 @@ const upload = multer({
 
 const proofUpload = multer({
   storage: makeStorage('proof'),
-  limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 25 },
+  limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: MAX_UPLOAD_FIELDS },
   fileFilter: (_req, file, cb) => {
     if (!ALLOWED_PROOF_TYPES.has(file.mimetype)) {
-      const err = new Error('Proof must be an image (JPEG, PNG, WEBP, GIF) or PDF.');
-      err.status = 400;
-      cb(err);
+      cb(createHttpError(400, 'Proof must be an image (JPEG, PNG, WEBP, GIF) or PDF.'));
       return;
     }
     cb(null, true);
